@@ -1,0 +1,74 @@
+# Evidencia de 04_q2_estudios_por_medico.sql
+# Ejecutado: 2026-12-04 20:40:24 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-04 (Q2) Estudios solicitados por un médico
+-- Grupo:       Consultas requeridas (multitabla y agregación)
+-- Escenario:   El médico 1 quiere saber qué estudios pidió en los últimos 30 días.
+-- Entrada:     id_medico = 1, periodo = últimos 30 días.
+-- Operaciones: SELECT con GROUP BY sobre v_estudio_solicitado; EXPLAIN ANALYZE.
+-- Esperado:    Conteo por estudio ordenado de mayor a menor; el plan usa ix_solicitud_medico_fecha.
+SET search_path TO lab;
+SET
+SELECT medico, especialidad, count(DISTINCT id_solicitud) AS solicitudes, count(*) AS estudios
+FROM v_estudio_solicitado
+WHERE id_medico = 1 AND fecha_solicitud >= current_date - 30
+GROUP BY medico, especialidad;
+         medico         |   especialidad   | solicitudes | estudios 
+------------------------+------------------+-------------+----------
+ Beatriz Sánchez Moreno | Medicina general |         229 |      667
+(1 row)
+
+SELECT clave, estudio, count(*) AS veces
+FROM v_estudio_solicitado
+WHERE id_medico = 1 AND fecha_solicitud >= current_date - 30
+GROUP BY clave, estudio
+ORDER BY veces DESC, clave
+LIMIT 10;
+ clave |            estudio            | veces 
+-------+-------------------------------+-------
+ HEM01 | Hemoglobina                   |    36
+ HEM03 | Recuento de eritrocitos       |    19
+ HEM02 | Hematocrito                   |    18
+ HEM04 | Recuento de leucocitos        |    17
+ HEM07 | Hemoglobina corpuscular media |    16
+ QC01  | Glucosa en ayuno              |    15
+ HEM05 | Recuento de plaquetas         |    13
+ QC06  | Ácido úrico                   |    13
+ URO01 | Examen general de orina       |    12
+ HEM06 | Volumen corpuscular medio     |    11
+(10 rows)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT clave, count(*) FROM v_estudio_solicitado
+WHERE id_medico = 1 AND fecha_solicitud >= current_date - 30 GROUP BY clave;
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate (actual time=1.323..1.335 rows=100 loops=1)
+   Group Key: e.clave
+   Batches: 1  Memory Usage: 24kB
+   ->  Hash Join (actual time=0.108..1.201 rows=667 loops=1)
+         Hash Cond: (se.id_estudio = e.id_estudio)
+         ->  Nested Loop (actual time=0.080..1.077 rows=667 loops=1)
+               ->  Nested Loop (actual time=0.067..0.615 rows=229 loops=1)
+                     ->  Seq Scan on medico m (actual time=0.002..0.007 rows=1 loops=1)
+                           Filter: (id_medico = 1)
+                           Rows Removed by Filter: 49
+                     ->  Nested Loop (actual time=0.063..0.589 rows=229 loops=1)
+                           ->  Bitmap Heap Scan on solicitud s (actual time=0.047..0.248 rows=229 loops=1)
+                                 Recheck Cond: ((id_medico = 1) AND (fecha_solicitud >= (CURRENT_DATE - 30)))
+                                 Heap Blocks: exact=185
+                                 ->  Bitmap Index Scan on ix_solicitud_medico_fecha (actual time=0.032..0.032 rows=229 loops=1)
+                                       Index Cond: ((id_medico = 1) AND (fecha_solicitud >= (CURRENT_DATE - 30)))
+                           ->  Index Only Scan using paciente_pkey on paciente p (actual time=0.001..0.001 rows=1 loops=229)
+                                 Index Cond: (id_paciente = s.id_paciente)
+                                 Heap Fetches: 4
+               ->  Index Only Scan using uq_se_solicitud_estudio on solicitud_estudio se (actual time=0.001..0.002 rows=3 loops=229)
+                     Index Cond: (id_solicitud = s.id_solicitud)
+                     Heap Fetches: 4
+         ->  Hash (actual time=0.024..0.024 rows=100 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 12kB
+               ->  Seq Scan on estudio e (actual time=0.004..0.011 rows=100 loops=1)
+ Planning Time: 0.485 ms
+ Execution Time: 1.385 ms
+(27 rows)
+

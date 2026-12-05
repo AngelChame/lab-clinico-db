@@ -1,0 +1,25 @@
+pgbench (16.16 (Debian 16.16-1.pgdg13+1))
+transaction type: multiple scripts
+scaling factor: 1
+query mode: simple
+number of clients: 100
+number of threads: 4
+maximum number of tries: 1
+duration: 20 s
+number of transactions actually processed: 163212
+number of failed transactions: 0 (0.000%)
+latency average = 12.233 ms
+initial connection time = 107.023 ms
+tps = 8174.429090 (without initial connection time)
+SQL script 1: /tests/pgbench/recepcion.sql
+ - weight: 3 (targets 30.0% of total)
+ - 48629 transactions (29.8% of total, tps = 2435.570376)
+ - number of failed transactions: 0 (0.000%)
+ - latency average = 20.021 ms
+ - latency stddev = 10.024 ms
+SQL script 2: /tests/pgbench/consulta.sql
+ - weight: 7 (targets 70.0% of total)
+ - 114560 transactions (70.2% of total, tps = 5737.706765)
+ - number of failed transactions: 0 (0.000%)
+ - latency average = 8.763 ms
+ - latency stddev = 8.982 ms

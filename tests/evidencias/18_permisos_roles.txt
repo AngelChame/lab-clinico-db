@@ -1,0 +1,75 @@
+# Evidencia de 18_permisos_roles.sql
+# Ejecutado: 2026-12-04 20:40:35 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-18 Privilegios por rol
+-- Grupo:       Rechazos (seguridad) / múltiples usuarios
+-- Escenario:   Cada perfil intenta operaciones fuera de su función.
+-- Entrada:     usuarios u_medico, u_recepcion y u_tecnico.
+-- Operaciones: SELECT, INSERT, UPDATE y DELETE con SET ROLE.
+-- Esperado:    El médico solo lee resultados validados (no la tabla paciente); recepción no
+--              ve resultados ni borra; el técnico no ve datos de contacto ni escribe la auditoría.
+\set ON_ERROR_ROLLBACK on
+SET search_path TO lab;
+SET
+BEGIN;
+BEGIN
+SET ROLE u_medico;
+SET
+SELECT count(*) AS resultados_visibles_medico FROM v_resultados_medico WHERE id_medico = 1;
+ resultados_visibles_medico 
+----------------------------
+                       7892
+(1 row)
+
+SELECT curp, telefono FROM paciente LIMIT 1;                       -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:14: ERROR:  permission denied for table paciente
+UPDATE v_resultados_medico SET valor_numerico = 0 WHERE false;     -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:15: ERROR:  cannot update view "v_resultados_medico"
+DETAIL:  Views that do not select from a single table or view are not automatically updatable.
+HINT:  To enable updating the view, provide an INSTEAD OF UPDATE trigger or an unconditional ON UPDATE DO INSTEAD rule.
+RESET ROLE;
+RESET
+SET ROLE u_recepcion;
+SET
+SELECT count(*) AS pacientes_visibles_recepcion FROM paciente;
+ pacientes_visibles_recepcion 
+------------------------------
+                        19600
+(1 row)
+
+SELECT valor_numerico FROM resultado LIMIT 1;                      -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:20: ERROR:  permission denied for table resultado
+DELETE FROM paciente WHERE id_paciente = 1;                        -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:21: ERROR:  permission denied for table paciente
+RESET ROLE;
+RESET
+SET ROLE u_tecnico;
+SET
+SELECT id_paciente, sexo, fecha_nacimiento FROM paciente LIMIT 1; -- columnas permitidas
+ id_paciente | sexo | fecha_nacimiento 
+-------------+------+------------------
+           1 | F    | 1997-12-07
+(1 row)
+
+SELECT telefono FROM paciente LIMIT 1;                             -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:26: ERROR:  permission denied for table paciente
+INSERT INTO resultado_historial (id_resultado, version, operacion, estado)
+VALUES (1, 99, 'UPDATE', 'validado');                              -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:28: ERROR:  permission denied for table resultado_historial
+DELETE FROM procesamiento WHERE false;                             -- debe fallar
+psql:/tests/casos/18_permisos_roles.sql:29: ERROR:  permission denied for table procesamiento
+RESET ROLE;
+RESET
+SELECT r.rolname AS usuario, string_agg(g.rolname, ', ') AS pertenece_a
+FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid JOIN pg_roles g ON g.oid = m.roleid
+WHERE r.rolname LIKE 'u\_%' GROUP BY r.rolname ORDER BY 1;
+   usuario   |    pertenece_a     
+-------------+--------------------
+ u_admin     | lab_admin
+ u_medico    | lab_medico_lectura
+ u_recepcion | lab_recepcion
+ u_tecnico   | lab_tecnico
+(4 rows)
+
+ROLLBACK;
+ROLLBACK

@@ -1,0 +1,28 @@
+01_registro_paciente.sql                         1s  errores esperados/obtenidos: 0
+02_flujo_completo.sql                            1s  errores esperados/obtenidos: 0
+03_q1_historial_estudios_paciente.sql            0s  errores esperados/obtenidos: 0
+04_q2_estudios_por_medico.sql                    0s  errores esperados/obtenidos: 0
+05_q3_resultados_solicitud.sql                   1s  errores esperados/obtenidos: 0
+06_q4_estudios_pendientes.sql                    1s  errores esperados/obtenidos: 0
+07_q5_muestras_pendientes.sql                    1s  errores esperados/obtenidos: 0
+08_q6_estudios_por_equipo.sql                    1s  errores esperados/obtenidos: 0
+09_q7_historial_resultados_paciente.sql          0s  errores esperados/obtenidos: 0
+10_q8_estudios_por_periodo.sql                   1s  errores esperados/obtenidos: 0
+11_correccion_resultado.sql                      1s  errores esperados/obtenidos: 1
+12_repeticion_estudio.sql                        1s  errores esperados/obtenidos: 2
+13_baja_logica_y_borrado.sql                     1s  errores esperados/obtenidos: 5
+14_valores_limite.sql                            1s  errores esperados/obtenidos: 11
+15_estudio_sin_muestra.sql                       1s  errores esperados/obtenidos: 1
+16_equipo_fuera_servicio.sql                     0s  errores esperados/obtenidos: 2
+17_datos_rechazados.sql                          1s  errores esperados/obtenidos: 18
+18_permisos_roles.sql                            1s  errores esperados/obtenidos: 7
+19_indices_con_y_sin.sql                         1s  errores esperados/obtenidos: 0
+20_volumen_5_millones.sql                       23s  errores esperados/obtenidos: 0
+21_concurrencia_bloqueos.sh                     14s  errores esperados/obtenidos: 0
+22_dimensionamiento_medido.sql                   1s  errores esperados/obtenidos: 0
+23_pgbench_carga.sh                             89s  errores esperados/obtenidos: 0
+
+Nota: en la corrida completa la carga con pgbench se ejecutó antes que el dimensionamiento. Los casos 22 y 23
+se renumeraron para que el dimensionamiento se mida primero; la evidencia del caso 22 se volvió a generar sobre
+un despliegue limpio. El caso 23 se volvió a ejecutar después de quitar de pgbench la opción -d (modo de
+depuración), que generaba bitácoras de más de 50 MB y reducía el rendimiento medido.

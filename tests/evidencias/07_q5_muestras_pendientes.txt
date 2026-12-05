@@ -1,0 +1,70 @@
+# Evidencia de 07_q5_muestras_pendientes.sql
+# Ejecutado: 2026-12-04 20:40:26 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-07 (Q5) Muestras pendientes de análisis
+-- Grupo:       Consultas requeridas (multitabla con subconsulta)
+-- Escenario:   El área de recepción de muestras revisa qué tubos siguen sin analizarse.
+-- Entrada:     ninguna (estado actual).
+-- Operaciones: SELECT sobre v_muestras_pendientes; conteo por tipo; EXPLAIN ANALYZE.
+-- Esperado:    Solo aparecen muestras en estado 'tomada' o 'en_analisis' con los estudios que
+--              cubren; el plan usa el índice parcial ix_muestra_pendiente.
+SET search_path TO lab;
+SET
+SELECT tipo_muestra, estado, count(*) AS muestras, min(fecha_toma) AS mas_antigua
+FROM v_muestras_pendientes GROUP BY tipo_muestra, estado ORDER BY muestras DESC;
+      tipo_muestra       |   estado    | muestras |          mas_antigua          
+-------------------------+-------------+----------+-------------------------------
+ Suero                   | en_analisis |       92 | 2026-12-03 07:32:49.784059-06
+ Sangre total EDTA       | en_analisis |       53 | 2026-12-03 07:55:26.565106-06
+ Sangre total EDTA       | tomada      |       30 | 2026-12-04 15:05:26.270027-06
+ Suero                   | tomada      |       23 | 2026-12-04 15:01:39.558664-06
+ Plasma citratado        | en_analisis |       12 | 2026-12-03 09:29:49.531127-06
+ Plasma con fluoruro     | en_analisis |        8 | 2026-12-03 09:11:21.36162-06
+ Orina                   | tomada      |        6 | 2026-12-04 15:00:33.996343-06
+ Hisopo de exudado       | tomada      |        6 | 2026-12-04 15:00:33.996343-06
+ Orina                   | en_analisis |        5 | 2026-12-03 07:43:31.920386-06
+ Orina de 24 horas       | en_analisis |        5 | 2026-12-03 10:37:23.113033-06
+ Orina de 24 horas       | tomada      |        4 | 2026-12-04 15:28:44.308291-06
+ Hisopo de exudado       | en_analisis |        4 | 2026-12-03 10:22:01.642911-06
+ Heces                   | en_analisis |        3 | 2026-12-03 10:42:14.244449-06
+ Plasma con fluoruro     | tomada      |        3 | 2026-12-04 15:00:33.996343-06
+ Heces                   | tomada      |        3 | 2026-12-04 19:43:48.874902-06
+ Plasma citratado        | tomada      |        3 | 2026-12-04 15:03:05.389546-06
+ Sangre para hemocultivo | en_analisis |        2 | 2026-12-04 17:25:11.464373-06
+ Esputo                  | en_analisis |        2 | 2026-12-04 17:28:52.7926-06
+ Sangre para hemocultivo | tomada      |        2 | 2026-12-04 16:15:01.633726-06
+ Esputo                  | tomada      |        1 | 2026-12-04 16:38:46.288698-06
+(20 rows)
+
+SELECT codigo_barras, tipo_muestra, estado, fecha_toma, estudios
+FROM v_muestras_pendientes ORDER BY fecha_toma LIMIT 10;
+ codigo_barras |   tipo_muestra    |   estado    |          fecha_toma           |     estudios      
+---------------+-------------------+-------------+-------------------------------+-------------------
+ M000111236    | Suero             | en_analisis | 2026-12-03 07:32:49.784059-06 | HOR05, QC05, QC28
+ M000111239    | Orina             | en_analisis | 2026-12-03 07:43:31.920386-06 | URO01, URO03
+ M000111243    | Sangre total EDTA | en_analisis | 2026-12-03 07:55:26.565106-06 | QC07
+ M000111266    | Suero             | en_analisis | 2026-12-03 07:59:07.221593-06 | HOR04, QC14
+ M000111247    | Suero             | en_analisis | 2026-12-03 07:59:36.247174-06 | HOR09, QC02, QC30
+ M000111268    | Sangre total EDTA | en_analisis | 2026-12-03 08:07:13.574059-06 | HEM09
+ M000111252    | Suero             | en_analisis | 2026-12-03 08:07:15.937282-06 | QC03, QC11
+ M000111256    | Orina             | en_analisis | 2026-12-03 08:11:27.412594-06 | URO02
+ M000111272    | Suero             | en_analisis | 2026-12-03 08:12:37.028469-06 | HOR05
+ M000111276    | Suero             | en_analisis | 2026-12-03 08:20:25.024988-06 | HOR14, QC14
+(10 rows)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT codigo_barras, fecha_toma FROM muestra
+WHERE estado IN ('tomada','en_analisis') ORDER BY fecha_toma;
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
+ Sort (actual time=0.071..0.079 rows=267 loops=1)
+   Sort Key: fecha_toma
+   Sort Method: quicksort  Memory: 37kB
+   ->  Bitmap Heap Scan on muestra (actual time=0.009..0.030 rows=267 loops=1)
+         Recheck Cond: ((estado)::text = ANY ('{tomada,en_analisis}'::text[]))
+         Heap Blocks: exact=4
+         ->  Bitmap Index Scan on ix_muestra_pendiente (actual time=0.006..0.006 rows=273 loops=1)
+ Planning Time: 0.044 ms
+ Execution Time: 0.093 ms
+(9 rows)
+

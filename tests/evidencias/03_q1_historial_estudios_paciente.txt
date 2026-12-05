@@ -1,0 +1,92 @@
+# Evidencia de 03_q1_historial_estudios_paciente.sql
+# Ejecutado: 2026-12-04 20:40:23 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-03 (Q1) Historial de estudios realizados por un paciente
+-- Grupo:       Consultas requeridas (multitabla: solicitud, paciente, médico, solicitud_estudio, estudio)
+-- Escenario:   El laboratorio consulta todo lo que se ha hecho el paciente con más visitas.
+-- Entrada:     id_paciente con más solicitudes en el año.
+-- Operaciones: SELECT sobre la vista v_estudio_solicitado filtrando por paciente; EXPLAIN ANALYZE.
+-- Esperado:    Lista ordenada por fecha descendente; el plan usa ix_solicitud_paciente_fecha y
+--              responde en milisegundos.
+SET search_path TO lab;
+SET
+SELECT id_paciente AS pac, count(*) AS visitas
+FROM solicitud GROUP BY id_paciente ORDER BY count(*) DESC, id_paciente LIMIT 1 \gset
+SELECT :pac AS id_paciente, :visitas AS visitas;
+ id_paciente | visitas 
+-------------+---------
+        5557 |      14
+(1 row)
+
+SELECT fecha_solicitud::date AS fecha, id_solicitud, clave, estudio, estado_estudio, medico
+FROM v_estudio_solicitado
+WHERE id_paciente = :pac
+ORDER BY fecha_solicitud DESC, clave
+LIMIT 20;
+   fecha    | id_solicitud | clave |            estudio            | estado_estudio |         medico          
+------------+--------------+-------+-------------------------------+----------------+-------------------------
+ 2026-11-30 |        54171 | COA04 | Fibrinógeno                   | validado       | Laura López Méndez
+ 2026-11-30 |        54171 | MIC07 | Sangre oculta en heces        | validado       | Laura López Méndez
+ 2026-11-16 |        52045 | INM14 | Vitamina D 25-hidroxi         | validado       | Fabiola Jiménez Romero
+ 2026-11-16 |        52045 | QC23  | Magnesio                      | validado       | Fabiola Jiménez Romero
+ 2026-06-07 |        27768 | HEM03 | Recuento de eritrocitos       | validado       | Marco Flores Mendoza
+ 2026-06-07 |        27768 | QC06  | Ácido úrico                   | validado       | Marco Flores Mendoza
+ 2026-06-07 |        27768 | QC21  | Calcio                        | validado       | Marco Flores Mendoza
+ 2026-04-21 |        20620 | HEM01 | Hemoglobina                   | validado       | Ursula Ruiz Aguilar
+ 2026-04-21 |        20620 | HEM02 | Hematocrito                   | validado       | Ursula Ruiz Aguilar
+ 2026-04-21 |        20620 | QC20  | Cloro                         | validado       | Ursula Ruiz Aguilar
+ 2026-04-21 |        20620 | QC22  | Fósforo                       | validado       | Ursula Ruiz Aguilar
+ 2026-02-21 |        11851 | HEM05 | Recuento de plaquetas         | validado       | Gerardo Martínez Chávez
+ 2026-02-21 |        11851 | HOR09 | Progesterona                  | validado       | Gerardo Martínez Chávez
+ 2026-02-21 |        11851 | QC15  | Bilirrubina directa           | validado       | Gerardo Martínez Chávez
+ 2026-02-08 |         9845 | COA02 | INR                           | validado       | César Reyes Álvarez
+ 2026-02-08 |         9845 | HEM01 | Hemoglobina                   | validado       | César Reyes Álvarez
+ 2026-02-08 |         9845 | INM11 | Anticuerpos antinucleares     | validado       | César Reyes Álvarez
+ 2026-02-07 |         9780 | HEM02 | Hematocrito                   | validado       | Laura López Méndez
+ 2026-02-07 |         9780 | HEM07 | Hemoglobina corpuscular media | validado       | Laura López Méndez
+ 2026-02-07 |         9780 | INM17 | CA-125                        | validado       | Laura López Méndez
+(20 rows)
+
+SELECT count(*) AS estudios_totales, count(DISTINCT id_solicitud) AS solicitudes,
+       min(fecha_solicitud)::date AS primera, max(fecha_solicitud)::date AS ultima
+FROM v_estudio_solicitado WHERE id_paciente = :pac;
+ estudios_totales | solicitudes |  primera   |   ultima   
+------------------+-------------+------------+------------
+               46 |          14 | 2025-12-18 | 2026-11-30
+(1 row)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT fecha_solicitud, clave, estudio, estado_estudio, medico
+FROM v_estudio_solicitado WHERE id_paciente = :pac ORDER BY fecha_solicitud DESC;
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
+ Sort (actual time=0.333..0.336 rows=46 loops=1)
+   Sort Key: s.fecha_solicitud DESC
+   Sort Method: quicksort  Memory: 29kB
+   ->  Nested Loop (actual time=0.052..0.322 rows=46 loops=1)
+         ->  Nested Loop (actual time=0.043..0.275 rows=46 loops=1)
+               ->  Hash Join (actual time=0.025..0.040 rows=14 loops=1)
+                     Hash Cond: (s.id_medico = m.id_medico)
+                     ->  Nested Loop (actual time=0.012..0.023 rows=14 loops=1)
+                           ->  Index Only Scan using paciente_pkey on paciente p (actual time=0.003..0.004 rows=1 loops=1)
+                                 Index Cond: (id_paciente = 5557)
+                                 Heap Fetches: 0
+                           ->  Bitmap Heap Scan on solicitud s (actual time=0.007..0.016 rows=14 loops=1)
+                                 Recheck Cond: (id_paciente = 5557)
+                                 Heap Blocks: exact=14
+                                 ->  Bitmap Index Scan on ix_solicitud_paciente_fecha (actual time=0.004..0.004 rows=14 loops=1)
+                                       Index Cond: (id_paciente = 5557)
+                     ->  Hash (actual time=0.011..0.011 rows=50 loops=1)
+                           Buckets: 1024  Batches: 1  Memory Usage: 11kB
+                           ->  Seq Scan on medico m (actual time=0.002..0.005 rows=50 loops=1)
+               ->  Bitmap Heap Scan on solicitud_estudio se (actual time=0.005..0.016 rows=3 loops=14)
+                     Recheck Cond: (s.id_solicitud = id_solicitud)
+                     Heap Blocks: exact=46
+                     ->  Bitmap Index Scan on uq_se_solicitud_estudio (actual time=0.002..0.002 rows=3 loops=14)
+                           Index Cond: (id_solicitud = s.id_solicitud)
+         ->  Index Scan using estudio_pkey on estudio e (actual time=0.001..0.001 rows=1 loops=46)
+               Index Cond: (id_estudio = se.id_estudio)
+ Planning Time: 0.333 ms
+ Execution Time: 0.359 ms
+(28 rows)
+

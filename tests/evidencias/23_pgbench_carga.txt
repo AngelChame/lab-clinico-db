@@ -1,0 +1,59 @@
+# Evidencia de 23_pgbench_carga.sh
+# Ejecutado: 2026-12-04 20:53:11 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+Última solicitud antes de la prueba: 54790
+CPU del contenedor: 12 núcleos
+
+clientes transacciones tps            latencia_ms  fallidas  
+1        22426        1121.414552    0.892        0 (0.000%)
+10       138718       6938.774387    1.441        0 (0.000%)
+50       166080       8310.441423    6.017        0 (0.000%)
+100      163212       8174.429090    12.233       0 (0.000%)
+
+Detalle de la corrida con 50 clientes:
+scaling factor: 1
+number of clients: 50
+duration: 20 s
+number of transactions actually processed: 166080
+number of failed transactions: 0 (0.000%)
+latency average = 6.017 ms
+tps = 8310.441423 (without initial connection time)
+SQL script 1: /tests/pgbench/recepcion.sql
+ - weight: 3 (targets 30.0% of total)
+ - 50110 transactions (30.2% of total, tps = 2507.443519)
+ - number of failed transactions: 0 (0.000%)
+ - latency average = 9.820 ms
+ - latency stddev = 4.664 ms
+SQL script 2: /tests/pgbench/consulta.sql
+ - weight: 7 (targets 70.0% of total)
+ - 115905 transactions (69.8% of total, tps = 5799.745383)
+ - number of failed transactions: 0 (0.000%)
+ - latency average = 4.297 ms
+ - latency stddev = 3.003 ms
+
+Verificación de integridad después de la carga:
+ solicitudes_insertadas 
+------------------------
+                 147010
+(1 row)
+
+ estudios_insertados 
+---------------------
+              441030
+(1 row)
+
+ solicitudes_sin_estudios 
+--------------------------
+                        0
+(1 row)
+
+ estudios_duplicados 
+---------------------
+                   0
+(1 row)
+
+ restantes 
+-----------
+         0
+(1 row)
+

@@ -1,0 +1,86 @@
+# Evidencia de 06_q4_estudios_pendientes.sql
+# Ejecutado: 2026-12-04 20:40:25 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-06 (Q4) Estudios pendientes de procesamiento
+-- Grupo:       Consultas requeridas (requerimiento adicional: pendientes con muestra ya tomada)
+-- Escenario:   El jefe de laboratorio revisa la cola de trabajo del día.
+-- Entrada:     ninguna (estado actual).
+-- Operaciones: SELECT sobre v_estudios_pendientes y v_pendientes_con_muestra; EXPLAIN ANALYZE.
+-- Esperado:    Se distinguen los pendientes sin muestra de los que ya tienen muestra; el plan usa
+--              el índice parcial ix_se_pendientes, que solo contiene los renglones pendientes.
+SET search_path TO lab;
+SET
+SELECT estado, tiene_muestra, count(*) AS estudios, round(avg(horas_espera), 1) AS horas_espera_prom
+FROM v_estudios_pendientes GROUP BY estado, tiene_muestra ORDER BY estado;
+     estado     | tiene_muestra | estudios | horas_espera_prom 
+----------------+---------------+----------+-------------------
+ muestra_tomada | t             |      167 |               3.6
+ pendiente      | f             |      146 |               3.8
+(2 rows)
+
+SELECT area, count(*) AS pendientes,
+       count(*) FILTER (WHERE horas_espera > tiempo_entrega_h) AS fuera_de_tiempo
+FROM v_estudios_pendientes GROUP BY area ORDER BY pendientes DESC;
+      area       | pendientes | fuera_de_tiempo 
+-----------------+------------+-----------------
+ quimica_clinica |        107 |               9
+ hematologia     |         87 |              37
+ hormonas        |         42 |               0
+ inmunologia     |         40 |               5
+ microbiologia   |         14 |               0
+ uroanalisis     |         14 |               5
+ coagulacion     |          9 |               5
+(7 rows)
+
+-- Requerimiento adicional: estudios pendientes cuya muestra ya fue tomada
+SELECT id_solicitud, clave, estudio, codigo_barras, tipo_muestra, horas_desde_toma, estado
+FROM v_pendientes_con_muestra
+ORDER BY horas_desde_toma DESC
+LIMIT 10;
+ id_solicitud | clave |            estudio             | codigo_barras |   tipo_muestra    | horas_desde_toma |   estado   
+--------------+-------+--------------------------------+---------------+-------------------+------------------+------------
+        54495 | HOR05 | Cortisol matutino              | M000111236    | Suero             |             37.1 | en_proceso
+        54497 | URO03 | pH urinario                    | M000111239    | Orina             |             36.9 | en_proceso
+        54501 | QC07  | Hemoglobina glucosilada A1c    | M000111243    | Sangre total EDTA |             36.7 | en_proceso
+        54511 | QC14  | Bilirrubina total              | M000111266    | Suero             |             36.7 | en_proceso
+        54503 | QC30  | CK-MB                          | M000111247    | Suero             |             36.7 | en_proceso
+        54505 | QC11  | Alanina aminotransferasa (TGP) | M000111252    | Suero             |             36.6 | en_proceso
+        54513 | HEM09 | Linfocitos                     | M000111268    | Sangre total EDTA |             36.6 | en_proceso
+        54515 | HOR05 | Cortisol matutino              | M000111272    | Suero             |             36.5 | en_proceso
+        54506 | URO02 | Densidad urinaria              | M000111256    | Orina             |             36.5 | en_proceso
+        54519 | HEM11 | Reticulocitos                  | M000111280    | Sangre total EDTA |             36.3 | en_proceso
+(10 rows)
+
+SELECT pg_size_pretty(pg_relation_size('ix_se_pendientes')) AS indice_parcial,
+       pg_size_pretty(pg_relation_size('uq_se_solicitud_estudio')) AS indice_completo;
+ indice_parcial | indice_completo 
+----------------+-----------------
+ 16 kB          | 4984 kB
+(1 row)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT * FROM v_estudios_pendientes;
+                                                                QUERY PLAN                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------
+ Hash Join (actual time=0.101..5.371 rows=313 loops=1)
+   Hash Cond: (se.id_estudio = e.id_estudio)
+   ->  Hash Join (actual time=0.065..5.009 rows=313 loops=1)
+         Hash Cond: (s.id_solicitud = se.id_solicitud)
+         ->  Seq Scan on solicitud s (actual time=0.005..2.256 rows=54790 loops=1)
+         ->  Hash (actual time=0.057..0.058 rows=313 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 29kB
+               ->  Bitmap Heap Scan on solicitud_estudio se (actual time=0.011..0.033 rows=313 loops=1)
+                     Recheck Cond: ((estado)::text = ANY ('{pendiente,muestra_tomada}'::text[]))
+                     Heap Blocks: exact=4
+                     ->  Bitmap Index Scan on ix_se_pendientes (actual time=0.007..0.007 rows=319 loops=1)
+   ->  Hash (actual time=0.025..0.025 rows=100 loops=1)
+         Buckets: 1024  Batches: 1  Memory Usage: 16kB
+         ->  Seq Scan on estudio e (actual time=0.003..0.013 rows=100 loops=1)
+   SubPlan 1
+     ->  Index Only Scan using solicitud_estudio_muestra_pkey on solicitud_estudio_muestra sem (actual time=0.001..0.001 rows=1 loops=313)
+           Index Cond: (id_solicitud_estudio = se.id_solicitud_estudio)
+           Heap Fetches: 0
+ Planning Time: 0.306 ms
+ Execution Time: 5.432 ms
+(20 rows)
+

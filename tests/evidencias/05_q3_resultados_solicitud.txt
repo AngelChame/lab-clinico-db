@@ -1,0 +1,62 @@
+# Evidencia de 05_q3_resultados_solicitud.sql
+# Ejecutado: 2026-12-04 20:40:24 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-05 (Q3) Resultados asociados a una solicitud
+-- Grupo:       Consultas requeridas (multitabla: resultado, procesamiento, solicitud_estudio, estudio, equipo)
+-- Escenario:   Se imprime el informe de una solicitud que tuvo un estudio repetido.
+-- Entrada:     la solicitud más reciente con una repetición (intento 2).
+-- Operaciones: SELECT sobre v_resultado_detalle; resumen por estado.
+-- Esperado:    Aparecen todos los estudios; el repetido muestra el intento 1 'anulado' y el
+--              intento 2 'validado' con su motivo; se marca fuera_rango donde aplica.
+SET search_path TO lab;
+SET
+SELECT max(id_solicitud) AS sol FROM v_resultado_detalle WHERE es_repeticion \gset
+SELECT s.id_solicitud, s.fecha_solicitud::date, p.curp, s.estado
+FROM solicitud s JOIN paciente p USING (id_paciente) WHERE s.id_solicitud = :sol;
+ id_solicitud | fecha_solicitud |        curp        |   estado   
+--------------+-----------------+--------------------+------------
+        54490 | 2026-12-02      | CAGF890112HCSGRO02 | completada
+(1 row)
+
+SELECT clave, estudio, intento, equipo, valor_numerico, valor_texto, unidad, fuera_rango,
+       estado_resultado, motivo_repeticion
+FROM v_resultado_detalle
+WHERE id_solicitud = :sol
+ORDER BY clave, intento;
+ clave |                estudio                | intento |      equipo       | valor_numerico | valor_texto | unidad | fuera_rango | estado_resultado |                 motivo_repeticion                  
+-------+---------------------------------------+---------+-------------------+----------------+-------------+--------+-------------+------------------+----------------------------------------------------
+ HOR01 | Hormona estimulante de tiroides (TSH) |       1 | Inmunoensayo 1    |         3.7000 |             | uUI/mL | f           | validado         | 
+ QC02  | Colesterol total                      |       1 | Química clínica 3 |       146.5000 |             | mg/dL  | f           | anulado          | 
+ QC02  | Colesterol total                      |       2 | Química clínica 1 |       163.4000 |             | mg/dL  | f           | validado         | Valor crítico: se confirma con una segunda corrida
+(3 rows)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT * FROM v_resultado_detalle WHERE id_solicitud = :sol;
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop Left Join (actual time=0.065..0.080 rows=3 loops=1)
+   ->  Nested Loop (actual time=0.056..0.070 rows=3 loops=1)
+         ->  Index Scan using solicitud_pkey on solicitud s (actual time=0.008..0.009 rows=1 loops=1)
+               Index Cond: (id_solicitud = 54490)
+         ->  Nested Loop (actual time=0.047..0.060 rows=3 loops=1)
+               ->  Nested Loop (actual time=0.037..0.047 rows=3 loops=1)
+                     ->  Hash Join (actual time=0.028..0.036 rows=2 loops=1)
+                           Hash Cond: (e.id_estudio = se.id_estudio)
+                           ->  Seq Scan on estudio e (actual time=0.001..0.005 rows=100 loops=1)
+                           ->  Hash (actual time=0.014..0.014 rows=2 loops=1)
+                                 Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                 ->  Bitmap Heap Scan on solicitud_estudio se (actual time=0.010..0.011 rows=2 loops=1)
+                                       Recheck Cond: (id_solicitud = 54490)
+                                       Heap Blocks: exact=2
+                                       ->  Bitmap Index Scan on uq_se_solicitud_estudio (actual time=0.008..0.008 rows=2 loops=1)
+                                             Index Cond: (id_solicitud = 54490)
+                     ->  Index Scan using uq_proc_intento on procesamiento pr (actual time=0.004..0.005 rows=2 loops=2)
+                           Index Cond: (id_solicitud_estudio = se.id_solicitud_estudio)
+               ->  Index Scan using uq_resultado_proc on resultado r (actual time=0.004..0.004 rows=1 loops=3)
+                     Index Cond: (id_procesamiento = pr.id_procesamiento)
+   ->  Index Scan using equipo_pkey on equipo eq (actual time=0.003..0.003 rows=1 loops=3)
+         Index Cond: (id_equipo = pr.id_equipo)
+ Planning Time: 0.494 ms
+ Execution Time: 0.106 ms
+(24 rows)
+

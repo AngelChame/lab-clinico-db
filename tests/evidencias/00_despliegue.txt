@@ -1,0 +1,133 @@
+== 1. Contenedor limpio ==
+ Container lab_clinico_db Stopping 
+ Container lab_clinico_db Stopped 
+ Container lab_clinico_db Removing 
+ Container lab_clinico_db Removed 
+ Volume lab-clinico-db_pgdata Removing 
+ Network lab-clinico-db_default Removing 
+ Network lab-clinico-db_default Removed 
+ Volume lab-clinico-db_pgdata Removed 
+ Network lab-clinico-db_default Creating 
+ Volume lab-clinico-db_pgdata Creating 
+ Volume lab-clinico-db_pgdata Creating 
+ Network lab-clinico-db_default Creating 
+ Volume lab-clinico-db_pgdata Created 
+ Volume lab-clinico-db_pgdata Created 
+ Network lab-clinico-db_default Created 
+ Network lab-clinico-db_default Created 
+ Container lab_clinico_db Creating 
+ Container lab_clinico_db Created 
+ Container lab_clinico_db Starting 
+ Container lab_clinico_db Started 
+== 2. Esperando a PostgreSQL ==
+PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+== 3. Scripts ==
+-- 01_schema.sql
+psql:/sql/01_schema.sql:14: NOTICE:  schema "lab" does not exist, skipping
+   (1 s)
+-- 02_constraints.sql
+   (0 s)
+-- 03_indexes.sql
+   (1 s)
+-- 04_triggers.sql
+   (0 s)
+-- 05_views.sql
+   (1 s)
+-- 06_roles.sql
+   (0 s)
+-- 07_seed.sql
+Time: 0.078 ms
+ setseed 
+---------
+ 
+(1 row)
+
+Time: 0.519 ms
+Time: 0.648 ms
+Time: 0.261 ms
+Time: 0.160 ms
+Time: 0.216 ms
+Time: 0.218 ms
+Time: 0.156 ms
+Time: 0.623 ms
+Time: 0.864 ms
+Time: 1.492 ms
+Time: 1.086 ms
+Time: 2.153 ms
+Time: 0.390 ms
+Time: 1.298 ms
+Time: 0.394 ms
+Time: 0.471 ms
+Time: 1.826 ms
+Time: 0.895 ms
+Time: 230.381 ms
+Time: 38.563 ms
+Time: 784.608 ms
+Time: 1807.519 ms (00:01.808)
+Time: 1989.732 ms (00:01.990)
+Time: 2748.485 ms (00:02.748)
+Time: 0.999 ms
+Time: 626.464 ms
+Time: 18.764 ms
+Time: 19.141 ms
+Time: 14.074 ms
+Time: 16.534 ms
+Time: 2236.921 ms (00:02.237)
+Time: 81.535 ms
+Time: 1.800 ms
+Time: 2193.019 ms (00:02.193)
+Time: 2260.829 ms (00:02.261)
+Time: 2345.274 ms (00:02.345)
+Time: 3935.398 ms (00:03.935)
+Time: 3260.611 ms (00:03.261)
+Time: 5523.959 ms (00:05.524)
+Time: 3382.687 ms (00:03.383)
+Time: 2943.546 ms (00:02.944)
+Time: 1491.900 ms (00:01.492)
+Time: 1288.180 ms (00:01.288)
+Time: 1.024 ms
+Time: 0.233 ms
+Time: 0.225 ms
+Time: 0.226 ms
+Time: 0.259 ms
+Time: 0.175 ms
+Time: 0.136 ms
+Time: 0.192 ms
+Time: 0.197 ms
+Time: 0.165 ms
+Time: 1.259 ms
+Time: 1654.834 ms (00:01.655)
+Time: 865.537 ms
+           tabla           | filas  
+---------------------------+--------
+ personal                  |     12
+ equipo                    |     15
+ equipo_estado_historial   |     19
+ medico                    |     50
+ valor_referencia          |    110
+ estudio                   |    100
+ antecedente_paciente      |   6518
+ paciente                  |  19600
+ solicitud                 |  54790
+ muestra                   | 111729
+ solicitud_estudio_muestra | 166745
+ solicitud_estudio         | 161048
+ procesamiento             | 163939
+ resultado                 | 163857
+ resultado_historial       | 327617
+(15 rows)
+
+Time: 41.657 ms
+   (42 s)
+== 4. Verificación ==
+ tablas 
+--------
+     18
+(1 row)
+
+ tamano_bd 
+-----------
+ 209 MB
+(1 row)
+
+Listo. Conexión: psql -h localhost -p 5433 -U postgres -d lab_clinico

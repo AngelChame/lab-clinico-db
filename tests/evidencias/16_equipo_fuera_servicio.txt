@@ -1,0 +1,72 @@
+# Evidencia de 16_equipo_fuera_servicio.sql
+# Ejecutado: 2026-12-04 20:40:34 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-16 Equipo fuera de servicio a mitad del flujo
+-- Grupo:       Límites / requerimiento adicional (equipo fuera de servicio)
+-- Escenario:   El equipo 5 (cobas c501) se descompuso. Un técnico intenta usarlo; después se
+--              usa el equipo alterno; al final el equipo se repara.
+-- Entrada:     un estudio de química con muestra tomada; equipos 5 (fuera de servicio), 4 y 1.
+-- Operaciones: (a) procesar en el equipo 5; (b) procesar en el equipo 1 (no autorizado para
+--              química); (c) procesar en el equipo 4; (d) reparar el equipo 5 y ver su historial.
+-- Esperado:    (a) rechazo "no está operativo"; (b) rechazo "no está autorizado"; (c) aceptado;
+--              (d) el trigger cierra el periodo 'fuera_servicio' y abre uno 'operativo'.
+\set ON_ERROR_ROLLBACK on
+SET search_path TO lab;
+SET
+BEGIN;
+BEGIN
+SELECT se.id_solicitud_estudio AS se
+FROM solicitud_estudio se
+WHERE se.estado = 'muestra_tomada'
+  AND EXISTS (SELECT 1 FROM estudio_equipo ee WHERE ee.id_estudio = se.id_estudio AND ee.id_equipo = 5)
+LIMIT 1 \gset
+SELECT id_equipo, nombre, estado, estado_desde, motivo FROM v_equipo_estado WHERE id_equipo IN (1, 4, 5);
+ id_equipo |          nombre           |     estado     |      estado_desde      |                          motivo                           
+-----------+---------------------------+----------------+------------------------+-----------------------------------------------------------
+         1 | Analizador hematológico 1 | operativo      | 2019-03-15 00:00:00-06 | Alta del equipo
+         4 | Química clínica 1         | operativo      | 2018-06-11 00:00:00-05 | Alta del equipo
+         5 | Química clínica 2         | fuera_servicio | 2026-12-02 07:30:00-06 | Falla en la lámpara del fotómetro; en espera de refacción
+(3 rows)
+
+SET ROLE u_tecnico;
+SET
+-- (a)
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal) VALUES (:se, 5, 4);
+psql:/tests/casos/16_equipo_fuera_servicio.sql:24: ERROR:  El equipo 5 no está operativo (estado: fuera_servicio)
+HINT:  Use otro equipo autorizado para el estudio.
+CONTEXT:  PL/pgSQL function fn_procesamiento_valida() line 23 at RAISE
+-- (b)
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal) VALUES (:se, 1, 4);
+psql:/tests/casos/16_equipo_fuera_servicio.sql:26: ERROR:  El equipo 1 no está autorizado para el estudio 6
+CONTEXT:  PL/pgSQL function fn_procesamiento_valida() line 28 at RAISE
+-- (c)
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal) VALUES (:se, 4, 4)
+RETURNING id_procesamiento, id_equipo, intento;
+ id_procesamiento | id_equipo | intento 
+------------------+-----------+---------
+           163950 |         4 |       1
+(1 row)
+
+INSERT 0 1
+-- (d) reparación
+SET lab.motivo = 'Se reemplazó la lámpara del fotómetro; calibración aprobada';
+SET
+UPDATE equipo SET estado = 'operativo' WHERE id_equipo = 5;
+UPDATE 1
+RESET lab.motivo;
+RESET
+RESET ROLE;
+RESET
+SELECT estado, fecha_inicio, fecha_fin, motivo
+FROM equipo_estado_historial WHERE id_equipo = 5 ORDER BY fecha_inicio;
+     estado     |         fecha_inicio          |           fecha_fin           |                           motivo                            
+----------------+-------------------------------+-------------------------------+-------------------------------------------------------------
+ operativo      | 2022-02-14 00:00:00-06        | 2026-05-18 08:00:00-06        | Alta del equipo
+ mantenimiento  | 2026-05-18 08:00:00-06        | 2026-05-21 08:00:00-06        | Mantenimiento preventivo anual
+ operativo      | 2026-05-21 08:00:00-06        | 2026-12-02 07:30:00-06        | Regresa de mantenimiento
+ fuera_servicio | 2026-12-02 07:30:00-06        | 2026-12-04 20:40:34.689588-06 | Falla en la lámpara del fotómetro; en espera de refacción
+ operativo      | 2026-12-04 20:40:34.689789-06 |                               | Se reemplazó la lámpara del fotómetro; calibración aprobada
+(5 rows)
+
+ROLLBACK;
+ROLLBACK

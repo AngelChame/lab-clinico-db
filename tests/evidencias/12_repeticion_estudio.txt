@@ -1,0 +1,88 @@
+# Evidencia de 12_repeticion_estudio.sql
+# Ejecutado: 2026-12-04 20:40:30 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-12 Repetición de un estudio con resultado inconsistente
+-- Grupo:       Actualización / requerimiento adicional (repeticiones)
+-- Escenario:   Un resultado preliminar de potasio es inconsistente; se anula y se repite.
+-- Entrada:     un estudio de ayer con resultado preliminar.
+-- Operaciones: (a) intento 2 sin motivo; (b) intento 3 sin existir el 2; (c) anulación del
+--              intento 1 y registro correcto del intento 2 con motivo; (d) resultado nuevo.
+-- Esperado:    (a) rechazo por ck_proc_motivo_repeticion; (b) rechazo por el trigger
+--              (no existe el intento anterior); (c) aceptado, es_repeticion = true;
+--              (d) el estudio queda validado y el intento 1 sigue en el historial como 'anulado'.
+\set ON_ERROR_ROLLBACK on
+SET search_path TO lab;
+SET
+BEGIN;
+BEGIN
+SELECT r.id_resultado AS rid, p.id_solicitud_estudio AS se, p.id_equipo AS eq
+FROM resultado r JOIN procesamiento p USING (id_procesamiento)
+WHERE r.estado = 'preliminar' AND p.id_equipo IS NOT NULL
+ORDER BY r.id_resultado LIMIT 1 \gset
+SELECT pr.intento, pr.estado, r.valor_numerico, r.estado AS estado_resultado
+FROM procesamiento pr JOIN resultado r USING (id_procesamiento) WHERE pr.id_solicitud_estudio = :se;
+ intento |  estado   | valor_numerico | estado_resultado 
+---------+-----------+----------------+------------------
+       1 | terminado |         0.4700 | preliminar
+(1 row)
+
+SET ROLE u_tecnico;
+SET
+-- (a) repetición sin motivo
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal, intento)
+VALUES (:se, :eq, 3, 2);
+psql:/tests/casos/12_repeticion_estudio.sql:26: ERROR:  new row for relation "procesamiento" violates check constraint "ck_proc_motivo_repeticion"
+DETAIL:  Failing row contains (163943, 160205, 6, 3, 2, t, null, 2026-12-04 20:40:31.246977-06, null, en_curso).
+-- (b) intento 3 sin intento 2
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal, intento, motivo_repeticion)
+VALUES (:se, :eq, 3, 3, 'Prueba de salto de intento');
+psql:/tests/casos/12_repeticion_estudio.sql:30: ERROR:  No existe el intento 2 para repetir
+CONTEXT:  PL/pgSQL function fn_procesamiento_valida() line 35 at RAISE
+-- (c) anular el intento 1 y registrar la repetición
+SET lab.motivo = 'Resultado inconsistente con el historial del paciente';
+SET
+UPDATE resultado SET estado = 'anulado' WHERE id_resultado = :rid;
+UPDATE 1
+UPDATE procesamiento SET estado = 'fallido', fecha_fin = now()
+ WHERE id_solicitud_estudio = :se AND intento = 1;
+UPDATE 1
+RESET lab.motivo;
+RESET
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal, intento, motivo_repeticion)
+VALUES (:se, :eq, 3, 2, 'Resultado inconsistente con el historial del paciente')
+RETURNING id_procesamiento AS p2, intento, es_repeticion \gset
+INSERT 0 1
+-- (d) resultado del intento 2 y validación
+INSERT INTO resultado (id_procesamiento, valor_numerico, estado, id_personal_valida, fecha_validacion)
+VALUES (:p2, 4.2, 'validado', 8, now());
+INSERT 0 1
+RESET ROLE;
+RESET
+SELECT pr.intento, pr.es_repeticion, pr.estado, pr.motivo_repeticion, r.valor_numerico, r.estado AS estado_resultado
+FROM procesamiento pr JOIN resultado r USING (id_procesamiento)
+WHERE pr.id_solicitud_estudio = :se ORDER BY pr.intento;
+ intento | es_repeticion |  estado   |                   motivo_repeticion                   | valor_numerico | estado_resultado 
+---------+---------------+-----------+-------------------------------------------------------+----------------+------------------
+       1 | f             | fallido   |                                                       |         0.4700 | anulado
+       2 | t             | terminado | Resultado inconsistente con el historial del paciente |         4.2000 | validado
+(2 rows)
+
+SELECT estado FROM solicitud_estudio WHERE id_solicitud_estudio = :se;
+  estado  
+----------
+ validado
+(1 row)
+
+SELECT h.id_resultado, h.version, h.operacion, h.valor_numerico, h.estado, h.motivo
+FROM resultado_historial h JOIN resultado r USING (id_resultado)
+JOIN procesamiento pr USING (id_procesamiento)
+WHERE pr.id_solicitud_estudio = :se ORDER BY h.id_historial;
+ id_resultado | version | operacion | valor_numerico |   estado   |                        motivo                         
+--------------+---------+-----------+----------------+------------+-------------------------------------------------------
+       163372 |       1 | INSERT    |         0.4700 | preliminar | 
+       163372 |       2 | UPDATE    |         0.4700 | anulado    | Resultado inconsistente con el historial del paciente
+       163861 |       1 | INSERT    |         4.2000 | validado   | 
+(3 rows)
+
+ROLLBACK;
+ROLLBACK

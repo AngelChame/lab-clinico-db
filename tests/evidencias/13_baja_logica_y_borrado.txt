@@ -1,0 +1,75 @@
+# Evidencia de 13_baja_logica_y_borrado.sql
+# Ejecutado: 2026-12-04 20:40:31 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-13 Eliminación de información: baja lógica y protección del historial
+-- Grupo:       Eliminación / rechazos
+-- Escenario:   Un paciente deja de usar el laboratorio y alguien intenta borrarlo; también se
+--              intenta borrar un resultado y una entrada de auditoría.
+-- Entrada:     el paciente con más visitas; uno de sus resultados.
+-- Operaciones: (a) DELETE paciente; (b) DELETE resultado; (c) UPDATE/DELETE del historial;
+--              (d) DELETE como recepción; (e) baja lógica activo = false; (f) el historial sigue
+--              consultable; (g) DELETE de un paciente sin historial.
+-- Esperado:    (a) rechazo por FK ON DELETE RESTRICT; (b)(c) rechazo por trigger; (d) rechazo por
+--              permisos; (e) aceptado; (f) los resultados siguen ahí; (g) aceptado.
+\set ON_ERROR_ROLLBACK on
+SET search_path TO lab;
+SET
+BEGIN;
+BEGIN
+SELECT id_paciente AS pac FROM solicitud GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT 1 \gset
+SELECT id_resultado AS rid FROM v_resultado_detalle WHERE id_paciente = :pac LIMIT 1 \gset
+-- (a)
+DELETE FROM paciente WHERE id_paciente = :pac;
+psql:/tests/casos/13_baja_logica_y_borrado.sql:19: ERROR:  update or delete on table "paciente" violates foreign key constraint "fk_solicitud_paciente" on table "solicitud"
+DETAIL:  Key (id_paciente)=(5557) is still referenced from table "solicitud".
+-- (b)
+DELETE FROM resultado WHERE id_resultado = :rid;
+psql:/tests/casos/13_baja_logica_y_borrado.sql:21: ERROR:  No se permite DELETE en resultado: los resultados forman parte del historial clínico
+HINT:  Para invalidar un resultado cambie su estado a 'anulado'.
+CONTEXT:  PL/pgSQL function fn_bloquea_borrado() line 3 at RAISE
+-- (c)
+UPDATE resultado_historial SET valor_numerico = 0 WHERE id_resultado = :rid;
+psql:/tests/casos/13_baja_logica_y_borrado.sql:23: ERROR:  No se permite UPDATE en resultado_historial: los resultados forman parte del historial clínico
+HINT:  Para invalidar un resultado cambie su estado a 'anulado'.
+CONTEXT:  PL/pgSQL function fn_bloquea_borrado() line 3 at RAISE
+DELETE FROM resultado_historial WHERE id_resultado = :rid;
+psql:/tests/casos/13_baja_logica_y_borrado.sql:24: ERROR:  No se permite DELETE en resultado_historial: los resultados forman parte del historial clínico
+HINT:  Para invalidar un resultado cambie su estado a 'anulado'.
+CONTEXT:  PL/pgSQL function fn_bloquea_borrado() line 3 at RAISE
+-- (d)
+SET ROLE u_recepcion;
+SET
+DELETE FROM solicitud WHERE id_paciente = :pac;
+psql:/tests/casos/13_baja_logica_y_borrado.sql:27: ERROR:  permission denied for table solicitud
+RESET ROLE;
+RESET
+-- (e)
+UPDATE paciente SET activo = false WHERE id_paciente = :pac;
+UPDATE 1
+SELECT id_paciente, curp, activo FROM paciente WHERE id_paciente = :pac;
+ id_paciente |        curp        | activo 
+-------------+--------------------+--------
+        5557 | OIMR701114HCSIFT07 | f
+(1 row)
+
+-- (f)
+SELECT count(*) AS resultados_conservados FROM v_resultado_detalle WHERE id_paciente = :pac;
+ resultados_conservados 
+------------------------
+                     47
+(1 row)
+
+-- (g) un paciente recién capturado por error, sin solicitudes
+INSERT INTO paciente (curp, nombre, apellido_paterno, fecha_nacimiento, sexo)
+VALUES ('XEXX010101HCSXXX09', 'Registro', 'Duplicado', '2001-01-01', 'M') RETURNING id_paciente AS nuevo \gset
+INSERT 0 1
+DELETE FROM paciente WHERE id_paciente = :nuevo;
+DELETE 1
+SELECT count(*) AS sigue_existiendo FROM paciente WHERE id_paciente = :nuevo;
+ sigue_existiendo 
+------------------
+                0
+(1 row)
+
+ROLLBACK;
+ROLLBACK

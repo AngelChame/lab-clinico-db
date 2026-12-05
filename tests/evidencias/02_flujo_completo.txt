@@ -1,0 +1,133 @@
+# Evidencia de 02_flujo_completo.sql
+# Ejecutado: 2026-12-04 20:40:22 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-02 Flujo completo de punta a punta
+-- Grupo:       Datos válidos (registro, actualización, relaciones entre entidades)
+-- Escenario:   Un paciente nuevo pide biometría (hemoglobina), glucosa y colesterol. Se toman
+--              las muestras, se procesan, se capturan y se validan los resultados.
+-- Entrada:     Paciente PEGA900101HCSRRN09 (M, 36 años), médico 3; Hb 14.2, glucosa 126, colesterol 185.
+-- Operaciones: recepción (u_recepcion) registra solicitud, estudios y muestras; técnico
+--              (u_tecnico) registra procesamiento, resultados y validación.
+-- Esperado:    Los triggers avanzan los estados: pendiente -> muestra_tomada -> en_proceso -> validado;
+--              la solicitud termina 'completada'; glucosa 126 queda fuera_rango = true;
+--              cada resultado tiene 2 versiones en resultado_historial.
+\set ON_ERROR_ROLLBACK on
+SET search_path TO lab;
+SET
+BEGIN;
+BEGIN
+-- 1. Recepción
+SET ROLE u_recepcion;
+SET
+INSERT INTO paciente (curp, nombre, apellido_paterno, apellido_materno, fecha_nacimiento, sexo)
+VALUES ('PEGA900101HCSRRN09', 'Ángel', 'Pérez', 'García', '1990-01-01', 'M')
+RETURNING id_paciente \gset
+INSERT 0 1
+INSERT INTO solicitud (id_paciente, id_medico, id_personal_registro)
+VALUES (:id_paciente, 3, 11) RETURNING id_solicitud \gset
+INSERT 0 1
+INSERT INTO solicitud_estudio (id_solicitud, id_estudio, precio)
+SELECT :id_solicitud, id_estudio, precio FROM estudio WHERE clave IN ('HEM01','QC01','QC02');
+INSERT 0 3
+SELECT 'tras registrar' AS paso, se.id_solicitud_estudio, e.clave, se.estado, s.estado AS estado_solicitud
+FROM solicitud_estudio se JOIN estudio e USING (id_estudio) JOIN solicitud s USING (id_solicitud)
+WHERE se.id_solicitud = :id_solicitud ORDER BY e.clave;
+      paso      | id_solicitud_estudio | clave |  estado   | estado_solicitud 
+----------------+----------------------+-------+-----------+------------------
+ tras registrar |               161049 | HEM01 | pendiente | registrada
+ tras registrar |               161050 | QC01  | pendiente | registrada
+ tras registrar |               161051 | QC02  | pendiente | registrada
+(3 rows)
+
+-- 2. Toma de muestras: una por tipo de muestra requerido (EDTA, fluoruro, suero)
+INSERT INTO muestra (codigo_barras, id_solicitud, id_tipo_muestra, id_personal_toma)
+SELECT 'CP02-' || t.id_tipo_muestra, :id_solicitud, t.id_tipo_muestra, 9
+FROM (SELECT DISTINCT etm.id_tipo_muestra
+        FROM solicitud_estudio se JOIN estudio_tipo_muestra etm USING (id_estudio)
+       WHERE se.id_solicitud = :id_solicitud) t;
+INSERT 0 3
+INSERT INTO solicitud_estudio_muestra (id_solicitud_estudio, id_muestra)
+SELECT se.id_solicitud_estudio, m.id_muestra
+FROM solicitud_estudio se
+JOIN estudio_tipo_muestra etm USING (id_estudio)
+JOIN muestra m ON m.id_solicitud = se.id_solicitud AND m.id_tipo_muestra = etm.id_tipo_muestra
+WHERE se.id_solicitud = :id_solicitud;
+INSERT 0 3
+SELECT 'tras tomar muestras' AS paso, e.clave, se.estado, s.estado AS estado_solicitud
+FROM solicitud_estudio se JOIN estudio e USING (id_estudio) JOIN solicitud s USING (id_solicitud)
+WHERE se.id_solicitud = :id_solicitud ORDER BY e.clave;
+        paso         | clave |     estado     | estado_solicitud 
+---------------------+-------+----------------+------------------
+ tras tomar muestras | HEM01 | muestra_tomada | en_proceso
+ tras tomar muestras | QC01  | muestra_tomada | en_proceso
+ tras tomar muestras | QC02  | muestra_tomada | en_proceso
+(3 rows)
+
+RESET ROLE;
+RESET
+-- 3. Técnico: procesa en el primer equipo operativo autorizado para cada estudio
+SET ROLE u_tecnico;
+SET
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal)
+SELECT se.id_solicitud_estudio,
+       (SELECT min(ee.id_equipo) FROM estudio_equipo ee JOIN equipo q USING (id_equipo)
+         WHERE ee.id_estudio = se.id_estudio AND q.estado = 'operativo'),
+       2
+FROM solicitud_estudio se WHERE se.id_solicitud = :id_solicitud;
+INSERT 0 3
+INSERT INTO resultado (id_procesamiento, valor_numerico, unidad)
+SELECT p.id_procesamiento,
+       CASE e.clave WHEN 'HEM01' THEN 14.2 WHEN 'QC01' THEN 126 WHEN 'QC02' THEN 185 END,
+       e.unidad
+FROM procesamiento p JOIN solicitud_estudio se USING (id_solicitud_estudio) JOIN estudio e USING (id_estudio)
+WHERE se.id_solicitud = :id_solicitud;
+INSERT 0 3
+SELECT 'resultado preliminar' AS paso, clave, equipo, valor_numerico, unidad, fuera_rango, estado_resultado, version
+FROM v_resultado_detalle WHERE id_solicitud = :id_solicitud ORDER BY clave;
+         paso         | clave |          equipo           | valor_numerico | unidad | fuera_rango | estado_resultado | version 
+----------------------+-------+---------------------------+----------------+--------+-------------+------------------+---------
+ resultado preliminar | HEM01 | Analizador hematológico 1 |        14.2000 | g/dL   | f           | preliminar       |       1
+ resultado preliminar | QC01  | Química clínica 1         |       126.0000 | mg/dL  | t           | preliminar       |       1
+ resultado preliminar | QC02  | Química clínica 1         |       185.0000 | mg/dL  | f           | preliminar       |       1
+(3 rows)
+
+-- 4. Validación por el químico (id 7)
+UPDATE resultado r SET estado = 'validado', id_personal_valida = 7, fecha_validacion = now()
+FROM procesamiento p JOIN solicitud_estudio se USING (id_solicitud_estudio)
+WHERE r.id_procesamiento = p.id_procesamiento AND se.id_solicitud = :id_solicitud;
+UPDATE 3
+RESET ROLE;
+RESET
+SELECT 'tras validar' AS paso, e.clave, se.estado, s.estado AS estado_solicitud
+FROM solicitud_estudio se JOIN estudio e USING (id_estudio) JOIN solicitud s USING (id_solicitud)
+WHERE se.id_solicitud = :id_solicitud ORDER BY e.clave;
+     paso     | clave |  estado  | estado_solicitud 
+--------------+-------+----------+------------------
+ tras validar | HEM01 | validado | completada
+ tras validar | QC01  | validado | completada
+ tras validar | QC02  | validado | completada
+(3 rows)
+
+SELECT codigo_barras, estado FROM muestra WHERE id_solicitud = :id_solicitud ORDER BY 1;
+ codigo_barras |  estado   
+---------------+-----------
+ CP02-1        | analizada
+ CP02-2        | analizada
+ CP02-4        | analizada
+(3 rows)
+
+SELECT d.clave, h.version, h.operacion, h.valor_numerico, h.estado, h.usuario_bd
+FROM resultado_historial h JOIN v_resultado_detalle d USING (id_resultado)
+WHERE d.id_solicitud = :id_solicitud ORDER BY d.clave, h.version;
+ clave | version | operacion | valor_numerico |   estado   | usuario_bd 
+-------+---------+-----------+----------------+------------+------------
+ HEM01 |       1 | INSERT    |        14.2000 | preliminar | u_tecnico
+ HEM01 |       2 | UPDATE    |        14.2000 | validado   | u_tecnico
+ QC01  |       1 | INSERT    |       126.0000 | preliminar | u_tecnico
+ QC01  |       2 | UPDATE    |       126.0000 | validado   | u_tecnico
+ QC02  |       1 | INSERT    |       185.0000 | preliminar | u_tecnico
+ QC02  |       2 | UPDATE    |       185.0000 | validado   | u_tecnico
+(6 rows)
+
+ROLLBACK;
+ROLLBACK

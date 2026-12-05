@@ -1,0 +1,83 @@
+# Evidencia de 10_q8_estudios_por_periodo.sql
+# Ejecutado: 2026-12-04 20:40:28 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-10 (Q8) Estudios realizados durante un periodo determinado
+-- Grupo:       Consultas requeridas (reporte por rango de fechas)
+-- Escenario:   La dirección pide el reporte del mes de noviembre de 2026 por área, y la
+--              producción semanal.
+-- Entrada:     periodo [2026-11-01, 2026-12-01).
+-- Operaciones: SELECT con rango de fechas, GROUP BY, date_trunc; EXPLAIN ANALYZE.
+-- Esperado:    Totales por área e ingresos; el plan filtra con ix_solicitud_fecha.
+SET search_path TO lab;
+SET
+SELECT area, count(*) AS estudios, count(*) FILTER (WHERE estado_estudio = 'validado') AS validados,
+       sum(precio) AS ingresos
+FROM v_estudio_solicitado
+WHERE fecha_solicitud >= '2026-11-01' AND fecha_solicitud < '2026-12-01'
+GROUP BY ROLLUP (area)
+ORDER BY area NULLS LAST;
+      area       | estudios | validados |  ingresos  
+-----------------+----------+-----------+------------
+ coagulacion     |      622 |       622 |  105180.00
+ hematologia     |     3359 |      3359 |  208570.00
+ hormonas        |     1484 |      1484 |  413300.00
+ inmunologia     |     1593 |      1593 |  466470.00
+ microbiologia   |      866 |       866 |  257410.00
+ quimica_clinica |     4627 |      4627 |  520455.00
+ uroanalisis     |      678 |       678 |   83500.00
+                 |    13229 |     13229 | 2054885.00
+(8 rows)
+
+SELECT date_trunc('week', fecha_solicitud)::date AS semana, count(DISTINCT id_solicitud) AS solicitudes,
+       count(*) AS estudios
+FROM v_estudio_solicitado
+WHERE fecha_solicitud >= '2026-11-01' AND fecha_solicitud < '2026-12-01'
+GROUP BY 1 ORDER BY 1;
+   semana   | solicitudes | estudios 
+------------+-------------+----------
+ 2026-10-26 |         162 |      472
+ 2026-11-02 |        1041 |     3108
+ 2026-11-09 |        1073 |     3168
+ 2026-11-16 |        1064 |     3104
+ 2026-11-23 |        1014 |     2946
+ 2026-11-30 |         155 |      431
+(6 rows)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT area, count(*) FROM v_estudio_solicitado
+WHERE fecha_solicitud >= '2026-11-01' AND fecha_solicitud < '2026-12-01' GROUP BY area;
+                                                                                                  QUERY PLAN                                                                                                  
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ HashAggregate (actual time=26.496..26.501 rows=7 loops=1)
+   Group Key: e.area
+   Batches: 1  Memory Usage: 24kB
+   ->  Hash Join (actual time=4.003..25.070 rows=13229 loops=1)
+         Hash Cond: (se.id_estudio = e.id_estudio)
+         ->  Hash Join (actual time=3.983..23.703 rows=13229 loops=1)
+               Hash Cond: (s.id_medico = m.id_medico)
+               ->  Hash Join (actual time=3.974..22.469 rows=13229 loops=1)
+                     Hash Cond: (s.id_paciente = p.id_paciente)
+                     ->  Hash Join (actual time=1.577..17.986 rows=13229 loops=1)
+                           Hash Cond: (se.id_solicitud = s.id_solicitud)
+                           ->  Seq Scan on solicitud_estudio se (actual time=0.010..6.396 rows=161048 loops=1)
+                           ->  Hash (actual time=1.484..1.486 rows=4509 loops=1)
+                                 Buckets: 8192  Batches: 1  Memory Usage: 276kB
+                                 ->  Bitmap Heap Scan on solicitud s (actual time=0.230..1.072 rows=4509 loops=1)
+                                       Recheck Cond: ((fecha_solicitud >= '2026-11-01 00:00:00-06'::timestamp with time zone) AND (fecha_solicitud < '2026-12-01 00:00:00-06'::timestamp with time zone))
+                                       Heap Blocks: exact=511
+                                       ->  Bitmap Index Scan on ix_solicitud_fecha (actual time=0.193..0.193 rows=4509 loops=1)
+                                             Index Cond: ((fecha_solicitud >= '2026-11-01 00:00:00-06'::timestamp with time zone) AND (fecha_solicitud < '2026-12-01 00:00:00-06'::timestamp with time zone))
+                     ->  Hash (actual time=2.384..2.385 rows=19600 loops=1)
+                           Buckets: 32768  Batches: 1  Memory Usage: 946kB
+                           ->  Index Only Scan using paciente_pkey on paciente p (actual time=0.005..0.975 rows=19600 loops=1)
+                                 Heap Fetches: 50
+               ->  Hash (actual time=0.007..0.007 rows=50 loops=1)
+                     Buckets: 1024  Batches: 1  Memory Usage: 10kB
+                     ->  Seq Scan on medico m (actual time=0.002..0.004 rows=50 loops=1)
+         ->  Hash (actual time=0.016..0.017 rows=100 loops=1)
+               Buckets: 1024  Batches: 1  Memory Usage: 13kB
+               ->  Seq Scan on estudio e (actual time=0.002..0.009 rows=100 loops=1)
+ Planning Time: 0.517 ms
+ Execution Time: 26.540 ms
+(31 rows)
+

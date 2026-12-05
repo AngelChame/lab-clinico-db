@@ -1,0 +1,81 @@
+# Evidencia de 08_q6_estudios_por_equipo.sql
+# Ejecutado: 2026-12-04 20:40:27 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+-- CP-08 (Q6) Estudios realizados por cada equipo
+-- Grupo:       Consultas requeridas (LEFT JOIN y agregación)
+-- Escenario:   Se evalúa la carga de cada equipo en el último mes, incluidas repeticiones, y su
+--              estado actual (un equipo puede estar fuera de servicio).
+-- Entrada:     periodo = últimos 30 días.
+-- Operaciones: SELECT con LEFT JOIN equipo -> procesamiento y GROUP BY; EXPLAIN ANALYZE.
+-- Esperado:    Aparecen los 15 equipos (incluso con 0); el equipo 5 (fuera de servicio desde
+--              hace 2 días) y el 13 (en mantenimiento) muestran su estado; se usa ix_proc_equipo_fecha.
+SET search_path TO lab;
+SET
+SELECT q.id_equipo, q.nombre, q.modelo, q.estado,
+       count(p.id_procesamiento) AS procesamientos,
+       count(*) FILTER (WHERE p.es_repeticion) AS repeticiones,
+       count(DISTINCT se.id_estudio) AS tipos_estudio
+FROM equipo q
+LEFT JOIN procesamiento p     ON p.id_equipo = q.id_equipo AND p.fecha_inicio >= current_date - 30
+LEFT JOIN solicitud_estudio se ON se.id_solicitud_estudio = p.id_solicitud_estudio
+GROUP BY q.id_equipo, q.nombre, q.modelo, q.estado
+ORDER BY q.id_equipo;
+ id_equipo |              nombre              |      modelo       |     estado     | procesamientos | repeticiones | tipos_estudio 
+-----------+----------------------------------+-------------------+----------------+----------------+--------------+---------------
+         1 | Analizador hematológico 1        | XN-1000           | operativo      |           1553 |           53 |            10
+         2 | Analizador hematológico 2        | XN-1000           | operativo      |           1554 |            0 |            10
+         3 | Coagulómetro                     | STA Compact Max   | operativo      |            637 |           14 |             6
+         4 | Química clínica 1                | cobas c311        | operativo      |           1694 |           33 |            34
+         5 | Química clínica 2                | cobas c501        | fuera_servicio |           1450 |           23 |            34
+         6 | Química clínica 3                | AU480             | operativo      |           1542 |           30 |            31
+         7 | Analizador de HbA1c              | D-10              | operativo      |            195 |            2 |             1
+         8 | Analizador de electrolitos       | EasyLyte Plus     | operativo      |             95 |            0 |             3
+         9 | Inmunoensayo 1                   | cobas e411        | operativo      |           1112 |           40 |            21
+        10 | Inmunoensayo 2                   | CL-900i           | operativo      |            744 |            0 |            14
+        11 | Inmunoensayo 3                   | Architect i1000SR | operativo      |            834 |            8 |            13
+        12 | Lector de tiras de orina         | Clinitek Advantus | operativo      |            283 |            8 |             3
+        13 | Analizador de sedimento urinario | UF-1000i          | mantenimiento  |             80 |            0 |             1
+        14 | Sistema de hemocultivo           | BACTEC FX         | operativo      |             92 |            3 |             1
+        15 | Identificación y antibiograma    | VITEK 2 Compact   | operativo      |            537 |           10 |             6
+(15 rows)
+
+-- Estudios sin equipo (manuales) en el mismo periodo
+SELECT e.clave, e.nombre, count(*) AS procesamientos_manuales
+FROM procesamiento p JOIN solicitud_estudio se USING (id_solicitud_estudio) JOIN estudio e USING (id_estudio)
+WHERE p.id_equipo IS NULL AND p.fecha_inicio >= current_date - 30
+GROUP BY e.clave, e.nombre ORDER BY 3 DESC;
+ clave |               nombre                | procesamientos_manuales 
+-------+-------------------------------------+-------------------------
+ HEM12 | Grupo sanguíneo y factor Rh         |                     117
+ HEM13 | Frotis de sangre periférica         |                     116
+ HEM10 | Velocidad de sedimentación globular |                     115
+ INM11 | Anticuerpos antinucleares           |                     103
+ INM04 | Reacciones febriles                 |                      93
+ INM18 | Antígeno SARS-CoV-2                 |                      92
+ INM15 | Prueba de embarazo en sangre        |                      91
+ MIC08 | Baciloscopía                        |                      91
+ INM05 | VDRL                                |                      87
+ MIC07 | Sangre oculta en heces              |                      82
+ MIC03 | Coproparasitoscópico seriado        |                      81
+ URO05 | Prueba de embarazo en orina         |                      78
+(12 rows)
+
+SELECT * FROM v_equipo_estado WHERE estado <> 'operativo';
+ id_equipo |              nombre              | marca  |   modelo   |      area       |     estado     |      estado_desde      |                          motivo                           
+-----------+----------------------------------+--------+------------+-----------------+----------------+------------------------+-----------------------------------------------------------
+         5 | Química clínica 2                | Roche  | cobas c501 | quimica_clinica | fuera_servicio | 2026-12-02 07:30:00-06 | Falla en la lámpara del fotómetro; en espera de refacción
+        13 | Analizador de sedimento urinario | Sysmex | UF-1000i   | uroanalisis     | mantenimiento  | 2026-12-03 18:00:00-06 | Calibración programada
+(2 rows)
+
+EXPLAIN (ANALYZE, COSTS OFF)
+SELECT count(*) FROM procesamiento WHERE id_equipo = 4 AND fecha_inicio >= current_date - 30;
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
+ Aggregate (actual time=0.267..0.267 rows=1 loops=1)
+   ->  Index Only Scan using ix_proc_equipo_fecha on procesamiento (actual time=0.067..0.219 rows=1694 loops=1)
+         Index Cond: ((id_equipo = 4) AND (fecha_inicio >= (CURRENT_DATE - 30)))
+         Heap Fetches: 14
+ Planning Time: 0.050 ms
+ Execution Time: 0.276 ms
+(6 rows)
+

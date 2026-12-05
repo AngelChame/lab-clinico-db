@@ -1,0 +1,93 @@
+# Evidencia de 21_concurrencia_bloqueos.sh
+# Ejecutado: 2026-12-04 20:41:01 -0600 en 16.16 (Debian 16.16-1.pgdg13+1)
+
+=================== (A) Mismo resultado, tres sesiones ===================
+Resultado elegido: 163856
+ id_resultado | valor_numerico |  estado  | version 
+--------------+----------------+----------+---------
+       163856 |        26.3000 | validado |       2
+(1 row)
+
+[observador]  pid | wait_event_type |  wait_event   | state  |                           consulta                           
+[observador] -----+-----------------+---------------+--------+--------------------------------------------------------------
+[observador]  923 | Lock            | transactionid | active | UPDATE lab.resultado SET valor_numerico = valor_numerico + 2
+[observador] (1 row)
+[observador] 
+[sesión 3] ERROR:  canceling statement due to lock timeout
+[sesión 1]   t_bloquea   | valor_numerico 
+[sesión 1] --------------+----------------
+[sesión 1]  20:41:02.414 |        26.3000
+[sesión 1] 
+[sesión 1]  pg_sleep 
+[sesión 1] ----------
+[sesión 1]  
+[sesión 1] 
+[sesión 1]    t_commit   
+[sesión 1] --------------
+[sesión 1]  20:41:06.426
+[sesión 1] 
+[sesión 2]   t_intenta   
+[sesión 2] --------------
+[sesión 2]  20:41:03.496
+[sesión 2] 
+[sesión 2]  t_obtiene_bloqueo | valor_numerico | version 
+[sesión 2] -------------------+----------------+---------
+[sesión 2]  20:41:06.434      |        29.3000 |       4
+[sesión 2] 
+ id_resultado | valor_numerico |  estado   | version 
+--------------+----------------+-----------+---------
+       163856 |        29.3000 | corregido |       4
+(1 row)
+
+ version | operacion | valor_numerico |   estado   |       motivo        
+---------+-----------+----------------+------------+---------------------
+       1 | INSERT    |        26.3000 | preliminar | 
+       2 | UPDATE    |        26.3000 | validado   | 
+       3 | UPDATE    |        27.3000 | corregido  | Corrección sesión 1
+       4 | UPDATE    |        29.3000 | corregido  | Corrección sesión 2
+(4 rows)
+
+
+=================== (B) La misma repetición registrada dos veces ===================
+Estudio solicitado: 157842, equipo: 4
+[técnico 1]  id_procesamiento | intento 
+[técnico 1] ------------------+---------
+[técnico 1]            163951 |       2
+[técnico 1] (1 row)
+[técnico 1] 
+[técnico 1]  pg_sleep 
+[técnico 1] ----------
+[técnico 1]  
+[técnico 1] (1 row)
+[técnico 1] 
+[técnico 2] ERROR:  duplicate key value violates unique constraint "uq_proc_intento"
+[técnico 2] DETAIL:  Key (id_solicitud_estudio, intento)=(157842, 2) already exists.
+ id_procesamiento | intento | id_personal |         motivo_repeticion          
+------------------+---------+-------------+------------------------------------
+           157828 |       1 |           1 | 
+           163951 |       2 |           1 | Control fuera de rango (técnico 1)
+(2 rows)
+
+
+=================== (C) Interbloqueo ===================
+Resultados: 1 y 163857 (UPDATE sin cambio de valor: solo toman el bloqueo)
+[sesión X]  pg_sleep 
+[sesión X] ----------
+[sesión X]  
+[sesión X] (1 row)
+[sesión X] 
+[sesión X] ERROR:  deadlock detected
+[sesión X] DETAIL:  Process 1033 waits for ShareLock on transaction 1130; blocked by process 1040.
+[sesión X] Process 1040 waits for ShareLock on transaction 1129; blocked by process 1033.
+[sesión X] HINT:  See server log for query details.
+[sesión X] CONTEXT:  while locking tuple (524,10) in relation "resultado"
+[sesión Y]  pg_sleep 
+[sesión Y] ----------
+[sesión Y]  
+[sesión Y] (1 row)
+[sesión Y] 
+ deadlocks 
+-----------
+         1
+(1 row)
+
