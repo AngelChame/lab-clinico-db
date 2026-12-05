@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# CP-22 Muchos usuarios simultáneos (prueba de carga con pgbench)
+# CP-23 Muchos usuarios simultáneos (prueba de carga con pgbench)
 # Grupo:       Concurrencia / volumen
 # Escenario:   Recepción registra solicitudes (30 %) mientras médicos y personal consultan
 #              historiales (70 %), con 1, 10, 50 y 100 clientes simultáneos.
@@ -18,8 +18,8 @@ echo "CPU del contenedor: $(docker exec lab_clinico_db nproc) núcleos"
 
 printf "\n%-8s %-12s %-14s %-12s %-10s\n" clientes transacciones tps latencia_ms fallidas
 for C in 1 10 50 100; do
-  OUT=$(docker exec lab_clinico_db pgbench -n -U postgres -d lab_clinico -c $C -j 4 -T 20 \
-        -f /tests/pgbench/recepcion.sql@3 -f /tests/pgbench/consulta.sql@7 2>&1)
+  OUT=$(docker exec lab_clinico_db pgbench -n -U postgres -c $C -j 4 -T 20 \
+        -f /tests/pgbench/recepcion.sql@3 -f /tests/pgbench/consulta.sql@7 lab_clinico 2>&1)
   TX=$(echo "$OUT"  | grep -m1 'number of transactions actually processed' | awk -F': ' '{print $2}')
   TPS=$(echo "$OUT" | grep -m1 '^tps' | awk '{print $3}')
   LAT=$(echo "$OUT" | grep -m1 'latency average' | awk '{print $4}')

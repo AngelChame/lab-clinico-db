@@ -1,4 +1,4 @@
--- CP-23 Dimensionamiento con tamaños reales
+-- CP-22 Dimensionamiento con tamaños reales
 -- Grupo:       Volumen (crecimiento a mediano plazo)
 -- Escenario:   Con un año de operación cargado se mide el espacio real por tabla y se proyecta
 --              a 1, 3 y 5 años en el escenario base y en el escenario x10.
