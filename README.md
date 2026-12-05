@@ -4,10 +4,17 @@ Diseño, dimensionamiento, despliegue y pruebas de la base de datos de un labora
 al día: pacientes, médicos, catálogo de estudios con valores de referencia, solicitudes, muestras,
 procesamiento en equipos, resultados con historial de versiones, personal y equipos.
 
-**Gestor:** PostgreSQL 16 en Docker. La justificación (matriz ponderada contra MySQL 8.4 y SQL Server 2022
-Express) está en el documento.
+**Gestor:** PostgreSQL 16: en Docker para desarrollo y pruebas, y en Amazon RDS for PostgreSQL como entorno
+en la nube. La justificación (matriz ponderada contra MySQL 8.4 y SQL Server 2022 Express) está en el
+documento.
 
-## Despliegue desde cero
+## Despliegue en AWS
+
+La guía paso a paso (crear la instancia RDS, abrir la red y cargar los scripts) está en
+[`docs/DESPLIEGUE_AWS.md`](docs/DESPLIEGUE_AWS.md). El despliegue usa `scripts/deploy_remoto.sh`, que ejecuta
+los mismos scripts contra el servidor indicado en `PGHOST`, `PGUSER`, `PGPASSWORD` y `PGDATABASE`.
+
+## Despliegue local desde cero
 
 Requisitos: Docker Desktop (o Docker Engine con el plugin `compose`).
 
