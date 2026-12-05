@@ -449,7 +449,7 @@ FROM estudio e LEFT JOIN valor_referencia vr ON vr.id_estudio = e.id_estudio
 GROUP BY e.id_estudio, e.clave, e.tipo_resultado, e.unidad;
 
 INSERT INTO resultado (id_procesamiento, valor_numerico, valor_texto, unidad, estado,
-                       id_personal_valida, fecha_resultado, fecha_validacion, version)
+                       id_personal_valida, fecha_resultado, fecha_validacion, version, usuario_modifica)
 SELECT p.id_procesamiento,
        CASE WHEN rg.tipo = 'numerico' THEN
            round(greatest(0,
@@ -484,7 +484,8 @@ SELECT p.id_procesamiento,
        p.fecha_fin,
        CASE WHEN p.estado <> 'fallido' AND pl.clase <> 'preliminar'
             THEN p.fecha_fin + make_interval(mins => 15 + (p.id_procesamiento % 45)::int) END,
-       CASE WHEN pl.clase = 'preliminar' AND p.estado <> 'fallido' THEN 1 ELSE 2 END
+       CASE WHEN pl.clase = 'preliminar' AND p.estado <> 'fallido' THEN 1 ELSE 2 END,
+       'carga_inicial'
 FROM (SELECT p.*, random() r, random() r2, random() r3
       FROM procesamiento p WHERE p.fecha_fin IS NOT NULL OFFSET 0) p
 JOIN tmp_plan pl  ON pl.id_se = p.id_solicitud_estudio
@@ -582,7 +583,11 @@ ALTER TABLE resultado_historial       ENABLE TRIGGER USER;
 
 COMMIT;
 
-ANALYZE;
+-- Las actualizaciones masivas de estado dejan versiones muertas de las filas y
+-- entradas viejas en los índices parciales (ix_se_pendientes, ix_muestra_pendiente).
+-- Se reescriben las tablas para medir tamaños reales y dejar los índices compactos.
+VACUUM FULL solicitud, solicitud_estudio, muestra, procesamiento, resultado;
+VACUUM ANALYZE;
 
 -- Resumen de la carga
 SELECT 'paciente' AS tabla, count(*) AS filas FROM paciente

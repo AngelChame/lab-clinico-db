@@ -180,6 +180,9 @@ BEGIN
         NEW.version := OLD.version + 1;
     END IF;
 
+    -- Esta función NO es SECURITY DEFINER: current_user es quien hace el cambio.
+    NEW.usuario_modifica := current_user;
+
     IF NEW.valor_numerico IS NOT NULL THEN
         SELECT vr.valor_min, vr.valor_max INTO v_min, v_max
           FROM procesamiento pr
@@ -220,10 +223,11 @@ BEGIN
         v_fecha := now();
     END IF;
     INSERT INTO resultado_historial
-        (id_resultado, version, operacion, valor_numerico, valor_texto, estado, motivo, fecha_cambio)
+        (id_resultado, version, operacion, valor_numerico, valor_texto, estado, motivo, usuario_bd, fecha_cambio)
     VALUES
         (NEW.id_resultado, NEW.version, TG_OP, NEW.valor_numerico, NEW.valor_texto, NEW.estado,
-         NULLIF(current_setting('lab.motivo', true), ''), v_fecha);
+         NULLIF(current_setting('lab.motivo', true), ''),
+         COALESCE(NEW.usuario_modifica, session_user), v_fecha);
     RETURN NEW;
 END $$;
 
@@ -296,3 +300,17 @@ CREATE TRIGGER trg_resultado_no_borrar
 CREATE TRIGGER trg_historial_inmutable
     BEFORE UPDATE OR DELETE ON resultado_historial
     FOR EACH ROW EXECUTE FUNCTION fn_bloquea_borrado();
+
+-- ---------------------------------------------------------------------
+-- Las funciones fijan su search_path: así funcionan igual sin importar el
+-- search_path de la sesión que dispare el trigger (hallazgo de la prueba CP-21).
+-- ---------------------------------------------------------------------
+ALTER FUNCTION fn_paciente_valida_fecha() SET search_path = lab, public;
+ALTER FUNCTION fn_equipo_historial()      SET search_path = lab, public;
+ALTER FUNCTION fn_sem_actualiza_estado()  SET search_path = lab, public;
+ALTER FUNCTION fn_procesamiento_valida()  SET search_path = lab, public;
+ALTER FUNCTION fn_procesamiento_estado()  SET search_path = lab, public;
+ALTER FUNCTION fn_resultado_antes()       SET search_path = lab, public;
+ALTER FUNCTION fn_resultado_auditoria()   SET search_path = lab, public;
+ALTER FUNCTION fn_resultado_flujo()       SET search_path = lab, public;
+ALTER FUNCTION fn_bloquea_borrado()       SET search_path = lab, public;

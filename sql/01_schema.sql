@@ -203,7 +203,8 @@ CREATE TABLE resultado (
     id_personal_valida smallint,
     fecha_resultado    timestamptz  NOT NULL DEFAULT now(),
     fecha_validacion   timestamptz,
-    version            integer      NOT NULL DEFAULT 1
+    version            integer      NOT NULL DEFAULT 1,
+    usuario_modifica   name                      -- lo llena el trigger con el usuario real
 );
 
 CREATE TABLE resultado_historial (

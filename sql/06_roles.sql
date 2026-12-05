@@ -29,13 +29,19 @@ GRANT lab_recepcion      TO u_recepcion;
 GRANT lab_tecnico        TO u_tecnico;
 GRANT lab_medico_lectura TO u_medico;
 
+-- Los usuarios trabajan en el esquema lab sin tener que calificar los nombres.
+ALTER ROLE u_admin     SET search_path = lab, public;
+ALTER ROLE u_recepcion SET search_path = lab, public;
+ALTER ROLE u_tecnico   SET search_path = lab, public;
+ALTER ROLE u_medico    SET search_path = lab, public;
+
 -- Las funciones de los triggers que escriben en otras tablas (auditoría y
 -- cambios de estado) se ejecutan con los permisos de su dueño. Así el
 -- técnico no necesita INSERT sobre resultado_historial y no puede falsearlo.
+-- fn_resultado_antes se queda como invocador para registrar al usuario real.
 ALTER FUNCTION fn_equipo_historial()      SECURITY DEFINER SET search_path = lab, public;
 ALTER FUNCTION fn_sem_actualiza_estado()  SECURITY DEFINER SET search_path = lab, public;
 ALTER FUNCTION fn_procesamiento_estado()  SECURITY DEFINER SET search_path = lab, public;
-ALTER FUNCTION fn_resultado_antes()       SECURITY DEFINER SET search_path = lab, public;
 ALTER FUNCTION fn_resultado_auditoria()   SECURITY DEFINER SET search_path = lab, public;
 ALTER FUNCTION fn_resultado_flujo()       SECURITY DEFINER SET search_path = lab, public;
 
