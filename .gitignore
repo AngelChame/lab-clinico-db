@@ -1,0 +1,15 @@
+# LaTeX
+docs/latex/*.aux
+docs/latex/*.log
+docs/latex/*.out
+docs/latex/*.toc
+docs/latex/*.lof
+docs/latex/*.lot
+docs/latex/*.fls
+docs/latex/*.fdb_latexmk
+docs/latex/*.synctex.gz
+
+# Sistema
+.DS_Store
+Thumbs.db
+.env

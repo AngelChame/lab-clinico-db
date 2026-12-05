@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16
+    container_name: lab_clinico_db
+    environment:
+      POSTGRES_DB: lab_clinico
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_local_2026
+      TZ: America/Mexico_City
+      PGTZ: America/Mexico_City
+    command:
+      - postgres
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - max_connections=120
+      - -c
+      - log_min_duration_statement=1000
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql:/sql:ro
+      - ./tests:/tests
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lab_clinico"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
