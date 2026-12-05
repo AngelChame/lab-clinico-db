@@ -81,14 +81,16 @@ integridad referencial justo en las tablas más grandes (\tb{resultado} y \tb{pr
 \item \textbf{Herramientas.} \tb{generate\_series} permitió cargar un año de operación en menos de un minuto,
 \tb{EXPLAIN ANALYZE} da tiempos reales por nodo del plan y \tb{pgbench} viene incluido en la imagen
 oficial; con eso se hicieron las pruebas de volumen y concurrencia sin instalar nada más.
-\item \textbf{Despliegue.} Los tres tienen imagen oficial en Docker. PostgreSQL además se ofrece gratis en
-servicios administrados (Neon, Supabase), lo que da una ruta directa a la nube.
+\item \textbf{Despliegue.} Los tres tienen imagen oficial en Docker y existen como servicio administrado en
+Amazon RDS. PostgreSQL tiene además la oferta más amplia en la nube (RDS, Aurora PostgreSQL, Azure, Google
+Cloud SQL, Neon, Supabase), y en RDS la edición gratuita de SQL Server sigue siendo Express, con su límite de
+10 GB.
 \end{itemize}
 
 \begin{nota}
-\textbf{Decisión:} PostgreSQL 16, desplegado en un contenedor Docker con \tb{docker compose}. La versión 16
-tiene soporte de la comunidad hasta noviembre de 2028. La misma base se puede mover sin cambios a un servicio
-administrado de PostgreSQL cuando el laboratorio necesite alta disponibilidad.
+\textbf{Decisión:} PostgreSQL 16 en dos entornos con los mismos scripts: un contenedor Docker para
+desarrollo y pruebas, y Amazon RDS for PostgreSQL como entorno en la nube (sección~\ref{sec:nube}). La
+versión 16 tiene soporte de la comunidad hasta noviembre de 2028.
 \end{nota}
 
 La elección no está libre de costos: PostgreSQL exige mantenimiento de \tb{VACUUM} (en las pruebas se

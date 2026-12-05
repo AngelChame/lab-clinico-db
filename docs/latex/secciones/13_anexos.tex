@@ -11,7 +11,9 @@ Todo el proyecto está en \url{https://github.com/AngelChame/lab-clinico-db}.
 \textbf{Ruta} & \textbf{Contenido} \\
 \midrule
 \tb{docker-compose.yml} & Definición del contenedor PostgreSQL 16. \\
-\tb{scripts/deploy.sh}, \tb{deploy.ps1} & Despliegue desde cero (opción \tb{--sin-datos} / \tb{-SinDatos}). \\
+\tb{scripts/deploy.sh}, \tb{deploy.ps1} & Despliegue local desde cero (opción \tb{--sin-datos} / \tb{-SinDatos}). \\
+\tb{scripts/deploy\_remoto.sh} & Despliegue en un servidor remoto, por ejemplo Amazon RDS. \\
+\tb{docs/DESPLIEGUE\_AWS.md} & Guía paso a paso del despliegue en AWS. \\
 \tb{sql/01\_schema.sql} & Esquema y 18 tablas. \\
 \tb{sql/02\_constraints.sql} & Llaves foráneas, UNIQUE, CHECK y EXCLUDE. \\
 \tb{sql/03\_indexes.sql} & 15 índices secundarios. \\

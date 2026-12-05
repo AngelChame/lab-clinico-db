@@ -82,3 +82,39 @@ docker exec -it lab_clinico_db psql -U postgres -d lab_clinico
 -----------
  209 MB
 \end{lstlisting}
+
+\subsection{Despliegue en la nube: Amazon RDS for PostgreSQL}
+\label{sec:nube}
+
+El contenedor Docker es el entorno de desarrollo y de pruebas. Para operar el laboratorio se propone Amazon
+RDS for PostgreSQL 16, el servicio administrado de AWS, con los mismos scripts SQL.
+
+\begin{itemize}
+\item \textbf{Por qué un servicio administrado.} AWS se encarga de parches, respaldos automáticos con
+recuperación a un punto en el tiempo y monitoreo; el laboratorio no necesita un administrador de servidores.
+\item \textbf{Por qué RDS.} Es PostgreSQL 16 sin cambios (las restricciones de exclusión, la extensión
+\tb{btree\_gist}, los triggers y los roles funcionan igual), tiene plan gratuito en instancias
+\tb{db.t3.micro} y \tb{db.t4g.micro}, y los cambios que pide el dimensionamiento (más CPU y RAM, réplicas de
+lectura, alta disponibilidad Multi-AZ) son opciones de la misma consola, sin migrar datos.
+\item \textbf{Configuración.} Instancia \tb{db.t4g.micro} con 20 GiB gp3 para la demostración (la base mide
+$\approx$0.2 GB por año); para el escenario base en producción, \tb{db.t4g.medium} (2 vCPU, 4 GB), que
+coincide con la tabla de recursos. Respaldos automáticos de 7 días, conexión solo con SSL y un
+\emph{security group} que admite el puerto 5432 únicamente desde direcciones autorizadas.
+\end{itemize}
+
+El script \tb{scripts/deploy\_remoto.sh} ejecuta los siete scripts contra cualquier servidor indicado con las
+variables estándar \tb{PGHOST}, \tb{PGUSER}, \tb{PGPASSWORD} y \tb{PGDATABASE}. Si \tb{psql} no está
+instalado, usa el cliente de la imagen \tb{postgres:16}.
+
+\begin{lstlisting}[language=bash]
+export PGHOST=lab-clinico.xxxxxxxxxxxx.us-east-1.rds.amazonaws.com
+export PGPORT=5432 PGUSER=lab_owner PGDATABASE=lab_clinico PGSSLMODE=require
+./scripts/deploy_remoto.sh
+\end{lstlisting}
+
+En RDS el usuario maestro no es superusuario. Para comprobar que nada del despliegue depende de ese
+privilegio, el script se ejecutó contra un PostgreSQL 16 con un dueño de la base \emph{sin} privilegios de
+superusuario (solo \tb{CREATEDB} y \tb{CREATEROLE}): cargó las 18 tablas y 1.2 millones de filas en 47 s,
+la base midió 209 MB, el usuario \tb{u\_tecnico} consultó \tb{v\_pendientes\_con\_muestra} y el trigger
+rechazó el procesamiento en el equipo fuera de servicio. La guía paso a paso para crear la instancia, abrir
+la red y desplegar está en \tb{docs/DESPLIEGUE\_AWS.md}.
