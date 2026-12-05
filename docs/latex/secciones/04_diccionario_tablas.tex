@@ -1,0 +1,292 @@
+% Generado por generar_diccionario.py; no editar a mano.
+\subsection*{\tb{paciente}}
+Datos generales del paciente. Nunca se borra físicamente: se marca activo = false.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_paciente & integer & No & PK & Identificador. \\
+curp & char(18) & No & UQ & Clave Única de Registro de Población (formato validado). \\
+nombre & varchar(60) & No &  & Nombre. \\
+apellido\_paterno & varchar(60) & No &  & Apellido paterno. \\
+apellido\_materno & varchar(60) & Sí &  & Apellido materno. \\
+fecha\_nacimiento & date & No &  & Entre 1900-01-01 y hoy (CHECK + trigger). \\
+sexo & char(1) & No &  & F o M (en valor\_referencia también A = ambos). \\
+telefono & varchar(15) & Sí &  & 10 dígitos. \\
+email & varchar(120) & Sí &  & Formato usuario@dominio. \\
+direccion & varchar(200) & Sí &  & Domicilio. \\
+fecha\_registro & timestamptz & No &  & Fecha de alta. \\
+activo & boolean & No &  & Baja lógica: false en lugar de borrar. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{antecedente\_paciente}}
+Antecedentes relevantes para el laboratorio (alergias, enfermedades crónicas, medicamentos).
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_antecedente & integer & No & PK & Identificador. \\
+id\_paciente & integer & No & FK paciente & Referencia. \\
+tipo & varchar(20) & No &  & alergia, enfermedad\_crónica, medicamento, cirugía, embarazo, otro. \\
+descripcion & varchar(250) & No &  & Descripción del antecedente. \\
+fecha\_registro & timestamptz & No &  & Fecha de alta. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{medico}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_medico & integer & No & PK & Identificador. \\
+cedula\_profesional & varchar(8) & No & UQ & Cédula profesional (7 u 8 dígitos). \\
+nombre & varchar(60) & No &  & Nombre. \\
+apellidos & varchar(120) & No &  & Apellidos. \\
+especialidad & varchar(60) & No &  & Especialidad del médico. \\
+telefono & varchar(15) & Sí &  & 10 dígitos. \\
+email & varchar(120) & Sí &  & Formato usuario@dominio. \\
+activo & boolean & No &  & Baja lógica: false en lugar de borrar. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{personal}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_personal & smallint & No & PK & Identificador. \\
+numero\_empleado & varchar(10) & No & UQ & Identificador interno del empleado. \\
+nombre & varchar(60) & No &  & Nombre. \\
+apellidos & varchar(120) & No &  & Apellidos. \\
+puesto & varchar(20) & No &  & químico, técnico de laboratorio, flebotomista, recepcionista. \\
+cedula\_profesional & varchar(8) & Sí &  & Cédula profesional (7 u 8 dígitos). \\
+activo & boolean & No &  & Baja lógica: false en lugar de borrar. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{estudio}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_estudio & smallint & No & PK & Identificador. \\
+clave & varchar(10) & No & UQ & Clave corta del estudio (p.\ ej.\ QC01). \\
+nombre & varchar(100) & No &  & Nombre. \\
+area & varchar(20) & No &  & Área del laboratorio (7 valores). \\
+unidad & varchar(20) & Sí &  & Unidad de medida del resultado. \\
+tipo\_resultado & varchar(10) & No &  & numérico o texto. \\
+tiempo\_entrega\_h & smallint & No &  & Horas comprometidas de entrega (1 a 720). \\
+precio & numeric(10,2) & No &  & Precio en pesos (\textgreater= 0). \\
+requiere\_ayuno & boolean & No &  & Indica si el paciente debe ir en ayunas. \\
+activo & boolean & No &  & Baja lógica: false en lugar de borrar. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{valor\_referencia}}
+Rangos normales por estudio, sexo y rango de edad.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_valor\_ref & integer & No & PK & Identificador. \\
+id\_estudio & smallint & No & FK estudio & Referencia. \\
+sexo & char(1) & No &  & F o M (en valor\_referencia también A = ambos). \\
+edad\_min & smallint & No &  & Edad mínima del rango (0 a 120). \\
+edad\_max & smallint & No &  & Edad máxima del rango (\textgreater= edad\_min). \\
+valor\_min & numeric(12,4) & Sí &  & Límite inferior normal (\textless{} valor\_max). \\
+valor\_max & numeric(12,4) & Sí &  & Límite superior normal. \\
+texto\_referencia & varchar(100) & Sí &  & Referencia de estudios cualitativos. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{tipo\_muestra}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_tipo\_muestra & smallint & No & PK & Identificador. \\
+nombre & varchar(40) & No & UQ & Nombre. \\
+contenedor & varchar(60) & No &  & Tubo o frasco. \\
+volumen\_ml & numeric(5,1) & Sí &  & Volumen requerido. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{estudio\_tipo\_muestra}}
+Un estudio requiere una o más muestras (1..N).
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_estudio & smallint & No & PK, FK estudio & Identificador. \\
+id\_tipo\_muestra & smallint & No & PK, FK tipo\_muestra & Identificador. \\
+cantidad & smallint & No &  & Número de muestras de ese tipo (1 a 5). \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{equipo}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_equipo & smallint & No & PK & Identificador. \\
+numero\_serie & varchar(30) & No & UQ & Número de serie del fabricante. \\
+nombre & varchar(80) & No &  & Nombre. \\
+marca & varchar(40) & No &  & Fabricante. \\
+modelo & varchar(40) & No &  & Modelo. \\
+area & varchar(20) & No &  & Área del laboratorio (7 valores). \\
+estado & varchar(15) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+fecha\_adquisicion & date & No &  & Fecha de compra. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{estudio\_equipo}}
+Qué equipos pueden procesar cada estudio (N:M).
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_estudio & smallint & No & PK, FK estudio & Identificador. \\
+id\_equipo & smallint & No & PK, FK equipo & Identificador. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{equipo\_estado\_historial}}
+Periodos de cada estado del equipo (operativo, mantenimiento, fuera de servicio). Lo llena un trigger.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_historial & integer & No & PK & Identificador. \\
+id\_equipo & smallint & No & FK equipo & Referencia. \\
+estado & varchar(15) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+fecha\_inicio & timestamptz & No &  & Inicio del periodo o del análisis. \\
+fecha\_fin & timestamptz & Sí &  & Fin (NULL = vigente o en curso; \textgreater= inicio). \\
+motivo & varchar(200) & Sí &  & Razón del cambio (SET lab.motivo). \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{solicitud}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_solicitud & bigint & No & PK & Identificador. \\
+id\_paciente & integer & No & FK paciente & Referencia. \\
+id\_medico & integer & No & FK medico & Referencia. \\
+id\_personal\_registro & smallint & Sí & FK personal & Referencia. \\
+fecha\_solicitud & timestamptz & No &  & Fecha y hora de la solicitud. \\
+estado & varchar(12) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+observaciones & varchar(250) & Sí &  & Notas de recepción. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{solicitud\_estudio}}
+Resuelve la relación N:M entre solicitud y estudio. Cada renglón es un estudio a realizar.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_solicitud\_estudio & bigint & No & PK & Identificador. \\
+id\_solicitud & bigint & No & UQ, FK solicitud & Referencia. \\
+id\_estudio & smallint & No & UQ, FK estudio & Referencia. \\
+estado & varchar(15) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+precio & numeric(10,2) & No &  & Precio en pesos (\textgreater= 0). \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{muestra}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_muestra & bigint & No & PK & Identificador. \\
+codigo\_barras & varchar(20) & No & UQ & Código de la etiqueta del tubo. \\
+id\_solicitud & bigint & No & FK solicitud & Referencia. \\
+id\_tipo\_muestra & smallint & No & FK tipo\_muestra & Referencia. \\
+id\_personal\_toma & smallint & No & FK personal & Referencia. \\
+fecha\_toma & timestamptz & No &  & Fecha y hora de la toma. \\
+estado & varchar(12) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+motivo\_rechazo & varchar(200) & Sí &  & Obligatorio si la muestra se rechaza. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{solicitud\_estudio\_muestra}}
+Qué muestra(s) se usan para cada estudio solicitado. Una muestra de sangre puede servir a varios estudios.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_solicitud\_estudio & bigint & No & PK, FK solicitud\_estudio & Identificador. \\
+id\_muestra & bigint & No & PK, FK muestra & Identificador. \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{procesamiento}}
+Cada ejecución de un análisis. Una repetición es un nuevo renglón con intento + 1.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_procesamiento & bigint & No & PK & Identificador. \\
+id\_solicitud\_estudio & bigint & No & UQ, FK solicitud\_estudio & Referencia. \\
+id\_equipo & smallint & Sí & FK equipo & Referencia. \\
+id\_personal & smallint & No & FK personal & Referencia. \\
+intento & smallint & No & UQ & 1 = primera corrida; \textgreater{} 1 = repetición (máx. 5). \\
+es\_repeticion & boolean & Sí &  & Columna generada: intento \textgreater{} 1. \\
+motivo\_repeticion & varchar(200) & Sí &  & Obligatorio cuando intento \textgreater{} 1. \\
+fecha\_inicio & timestamptz & No &  & Inicio del periodo o del análisis. \\
+fecha\_fin & timestamptz & Sí &  & Fin (NULL = vigente o en curso; \textgreater= inicio). \\
+estado & varchar(10) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{resultado}}
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_resultado & bigint & No & PK & Identificador. \\
+id\_procesamiento & bigint & No & UQ, FK procesamiento & Referencia. \\
+valor\_numerico & numeric(12,4) & Sí &  & Resultado cuantitativo. \\
+valor\_texto & varchar(250) & Sí &  & Resultado cualitativo. \\
+unidad & varchar(20) & Sí &  & Unidad de medida del resultado. \\
+fuera\_rango & boolean & Sí &  & Calculado por trigger con el rango del sexo y edad. \\
+estado & varchar(10) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+id\_personal\_valida & smallint & Sí & FK personal & Referencia. \\
+fecha\_resultado & timestamptz & No &  & Captura del resultado. \\
+fecha\_validacion & timestamptz & Sí &  & Validación por el químico. \\
+version & integer & No &  & Sube en cada cambio relevante. \\
+usuario\_modifica & name & Sí &  & Usuario de BD del último cambio (trigger). \\
+\bottomrule
+\end{longtable}
+\endgroup
+
+\subsection*{\tb{resultado\_historial}}
+Auditoría de cada versión de un resultado. Solo la escribe un trigger.
+
+\begingroup\footnotesize
+\begin{longtable}{@{}>{\ttfamily}p{3.5cm} p{3.0cm} c p{2.6cm} p{5.2cm}@{}}
+\toprule \textbf{\rmfamily Campo} & \textbf{Tipo} & \textbf{Nulo} & \textbf{Llave} & \textbf{Descripción} \\ \midrule
+id\_historial & bigint & No & PK & Identificador. \\
+id\_resultado & bigint & No & FK resultado & Referencia. \\
+version & integer & No &  & Sube en cada cambio relevante. \\
+operacion & varchar(6) & No &  & INSERT o UPDATE. \\
+valor\_numerico & numeric(12,4) & Sí &  & Resultado cuantitativo. \\
+valor\_texto & varchar(250) & Sí &  & Resultado cualitativo. \\
+estado & varchar(10) & No &  & Valores fijos validados por CHECK (ver sección de restricciones). \\
+motivo & varchar(200) & Sí &  & Razón del cambio (SET lab.motivo). \\
+usuario\_bd & name & No &  & Usuario que hizo el cambio. \\
+fecha\_cambio & timestamptz & No &  & Momento del cambio. \\
+\bottomrule
+\end{longtable}
+\endgroup
+

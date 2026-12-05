@@ -1,0 +1,106 @@
+\section{Diseño de la base de datos}
+
+\subsection{Modelo entidad-relación}
+
+La base tiene 18 tablas en el esquema \tb{lab}, agrupadas en cuatro tipos (figura~\ref{fig:er}):
+\begin{itemize}
+\item \textbf{Catálogos (8):} \tb{paciente}, \tb{antecedente\_paciente}, \tb{medico}, \tb{estudio},
+\tb{valor\_referencia}, \tb{tipo\_muestra}, \tb{personal} y \tb{equipo}.
+\item \textbf{Tablas puente N:M (3):} \tb{estudio\_tipo\_muestra} (qué muestras requiere cada estudio),
+\tb{estudio\_equipo} (qué equipos pueden procesar cada estudio) y \tb{solicitud\_estudio\_muestra}
+(qué tubo se usó para cada estudio solicitado).
+\item \textbf{Transaccionales (5):} \tb{solicitud} $\rightarrow$ \tb{solicitud\_estudio} $\rightarrow$
+\tb{procesamiento} $\rightarrow$ \tb{resultado}, más \tb{muestra}.
+\item \textbf{Auditoría (2):} \tb{resultado\_historial} y \tb{equipo\_estado\_historial}, que solo escriben
+los triggers.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{../diagramas/er.pdf}
+\caption{Modelo relacional. Cada línea va del lado 1 (punto) al lado N. Las líneas punteadas son las
+relaciones con \tb{personal}: quién registra la solicitud, toma la muestra, procesa y valida.}
+\label{fig:er}
+\end{figure}
+
+\subsection{Relaciones principales}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}l l c X@{}}
+\toprule
+\textbf{Padre} & \textbf{Hijo} & \textbf{Card.} & \textbf{Significado} \\
+\midrule
+paciente & solicitud & 1:N & Un paciente hace muchas solicitudes a lo largo del tiempo. \\
+medico & solicitud & 1:N & Cada solicitud tiene un médico solicitante. \\
+solicitud / estudio & solicitud\_estudio & N:M & Una solicitud incluye varios estudios y un estudio se pide en muchas solicitudes. \\
+estudio / tipo\_muestra & estudio\_tipo\_muestra & N:M & Un estudio requiere una o más muestras (con cantidad). \\
+solicitud & muestra & 1:N & Las muestras se toman por solicitud; un tubo puede servir a varios estudios. \\
+solicitud\_estudio / muestra & solicitud\_estudio\_muestra & N:M & Qué tubos se usan para cada estudio. \\
+estudio / equipo & estudio\_equipo & N:M & Un equipo hace varios estudios; algunos estudios requieren equipos específicos. \\
+solicitud\_estudio & procesamiento & 1:N & Cada intento de análisis; N $>$ 1 cuando se repite. \\
+procesamiento & resultado & 1:1 & Cada intento produce un resultado (UNIQUE en la FK). \\
+resultado & resultado\_historial & 1:N & Todas las versiones de un resultado. \\
+equipo & equipo\_estado\_historial & 1:N & Periodos operativo / mantenimiento / fuera de servicio. \\
+\bottomrule
+\end{tabularx}
+\caption{Relaciones y cardinalidades.}
+\end{table}
+
+\subsection{Decisiones de diseño}
+
+\begin{enumerate}
+\item \textbf{\tb{solicitud\_estudio} como entidad propia.} No es solo una tabla puente: tiene su propio
+estado (\tb{pendiente}, \tb{muestra\_tomada}, \tb{en\_proceso}, \tb{validado}, \tb{cancelado}) y su
+precio al momento de la venta. Es la unidad de trabajo del laboratorio: un estudio pendiente es un renglón
+de esta tabla, y de ahí cuelgan los procesamientos.
+
+\item \textbf{Repeticiones como renglones nuevos, no como sobrescritura.} Repetir un estudio inserta un
+nuevo \tb{procesamiento} con \tb{intento} = anterior + 1 y un \tb{motivo\_repeticion} obligatorio. El
+intento anterior queda como \tb{fallido} y su resultado como \tb{anulado}. La columna generada
+\tb{es\_repeticion} y el UNIQUE (\tb{id\_solicitud\_estudio}, \tb{intento}) evitan duplicados aun con dos
+técnicos registrando a la vez (prueba CP-21).
+
+\item \textbf{Historial de resultados por trigger.} Cada inserción o cambio de un resultado agrega una
+versión a \tb{resultado\_historial} con el valor, el estado, el motivo y el usuario. La tabla de historial
+no se puede modificar ni borrar (trigger), y un resultado validado solo se corrige con un motivo explícito.
+
+\item \textbf{Equipos fuera de servicio.} El estado del equipo está en \tb{equipo.estado} y cada cambio
+abre un periodo en \tb{equipo\_estado\_historial}. Un trigger impide registrar un procesamiento en un
+equipo que no esté operativo o que no esté autorizado para ese estudio.
+
+\item \textbf{Valores de referencia en tabla aparte.} Dependen del sexo y la edad (por ejemplo,
+hemoglobina distinta en niños, mujeres y hombres). Una restricción de exclusión impide rangos de edad
+traslapados para el mismo estudio y sexo, y el trigger de resultados usa el rango que corresponde al
+paciente para marcar \tb{fuera\_rango}.
+
+\item \textbf{Conservación del historial.} Ninguna llave foránea borra en cascada: todas son
+\tb{ON DELETE RESTRICT}. Pacientes, médicos, estudios, personal y equipos se dan de baja con la columna
+\tb{activo} (o el estado \tb{baja} en equipos). Así se cumple que los datos históricos se conservan aunque
+el paciente deje de usar el laboratorio.
+
+\item \textbf{Llaves sustitutas.} Todas las tablas usan llaves \tb{GENERATED ALWAYS AS IDENTITY}; los
+identificadores naturales (CURP, cédula, número de serie, código de barras, clave del estudio) son
+\tb{UNIQUE}. Las tablas de alto volumen usan \tb{bigint}; los catálogos pequeños, \tb{smallint}, para
+ahorrar espacio en las FK de las tablas grandes.
+
+\item \textbf{Normalización.} El modelo está en tercera forma normal. La única redundancia deliberada es
+\tb{solicitud\_estudio.precio} (el precio cambia en el catálogo, pero lo cobrado no) y
+\tb{resultado.unidad} (la unidad con la que se informó).
+\end{enumerate}
+
+\subsection{Ciclo de vida de un estudio}
+
+Los estados avanzan solos por triggers, de modo que la aplicación no puede dejarlos inconsistentes:
+
+\begin{center}
+\small
+\tb{pendiente} $\xrightarrow{\text{se asigna muestra}}$ \tb{muestra\_tomada}
+$\xrightarrow{\text{se procesa}}$ \tb{en\_proceso}
+$\xrightarrow{\text{se valida el resultado}}$ \tb{validado}
+\end{center}
+
+Cuando todos los estudios de una solicitud están validados (o cancelados), la solicitud pasa a
+\tb{completada}, y una muestra pasa a \tb{analizada} cuando todos los estudios que la usan terminaron. La
+prueba CP-02 recorre este ciclo completo con los usuarios de recepción y de técnico.

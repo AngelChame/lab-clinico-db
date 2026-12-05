@@ -1,0 +1,68 @@
+\section{Análisis de límites e insuficiencias}
+\label{sec:limites}
+
+Las pruebas no solo confirmaron lo que funciona: también encontraron problemas reales. Algunos se
+corrigieron durante el proyecto y se dejaron documentados; otros son límites del diseño actual.
+
+\subsection{Problemas encontrados y corregidos}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{3.3cm} X X@{}}
+\toprule
+\textbf{Hallazgo} & \textbf{Cómo se detectó} & \textbf{Corrección} \\
+\midrule
+Triggers dependientes del \tb{search\_path} & CP-21: un usuario que se conectó sin el esquema \tb{lab} en su ruta recibió "relation solicitud\_estudio does not exist" desde \tb{fn\_procesamiento\_valida}. & \tb{ALTER FUNCTION \ldots{} SET search\_path = lab, public} en las 9 funciones y \tb{ALTER ROLE} para los usuarios. Además cierra un riesgo de seguridad en las funciones \tb{SECURITY DEFINER}. \\
+Auditoría registraba al dueño y no al usuario & El historial mostraba \tb{postgres} en todos los cambios porque el trigger de auditoría corre con privilegios del dueño. & Columna \tb{resultado.usuario\_modifica} que llena un trigger que corre como el usuario real (\tb{current\_user}); la auditoría la copia. \\
+Índice parcial inflado & CP-06: tras la carga masiva, \tb{ix\_se\_pendientes} leía 321,956 entradas para devolver $\approx$300 filas y medía 4.7 MB (evidencia en \tb{tests/hallazgos/}). Las entradas muertas de filas que dejaron de estar pendientes seguían en el índice. & \tb{VACUUM FULL} de las tablas grandes al final de la carga; el índice quedó en 16 kB. En operación normal \tb{autovacuum} lo mantiene, pero tras actualizaciones masivas hay que ejecutar \tb{VACUUM} o \tb{REINDEX}. \\
+Carga masiva por triggers & Cargar un año fila por fila pasando por los triggers tardaba varios minutos. & La carga desactiva los triggers de usuario (las FK siguen activas) y calcula estados e historial en bloque. \\
+\bottomrule
+\end{tabularx}
+\caption{Hallazgos corregidos.}
+\end{table}
+
+\subsection{Límites del diseño actual}
+
+\begin{itemize}
+\item \textbf{Concurrencia.} CP-23 muestra que el rendimiento se satura alrededor de 50 clientes
+(8,300 tps) por CPU. No es un problema para el laboratorio del caso, pero sí para una cadena con muchas
+sucursales escribiendo en el mismo servidor.
+\item \textbf{Bloqueos e interbloqueos.} CP-21 demuestra que la base evita las actualizaciones perdidas y
+detecta los interbloqueos, pero lo resuelve abortando una transacción. La aplicación debe reintentar las
+transacciones abortadas y fijar un \tb{lock\_timeout}; la base sola no basta.
+\item \textbf{Vistas costosas.} Q4 casi no mejora con índices (1.9 veces) porque la vista revisa, para cada
+pendiente, si su muestra existe. Con un volumen mucho mayor convendría guardar ese dato en una columna
+mantenida por trigger o una vista materializada.
+\item \textbf{Crecimiento sin particionar.} Con el escenario $\times$10 (59 millones de filas a cinco años),
+las tablas \tb{resultado}, \tb{procesamiento} y \tb{resultado\_historial} sin particionar hacen que cada
+consulta por periodo y cada \tb{VACUUM} recorran todo el historial. CP-20 mostró que una consulta mensual
+sin índice tarda 99.6 ms sobre 5 millones de filas y crece linealmente.
+\item \textbf{Historial que nunca se borra.} El historial clínico se conserva por regla del negocio, así que
+la base solo crece; sin una política de archivado, el respaldo y la restauración se vuelven más lentos cada
+año.
+\item \textbf{Resultados de texto.} Los estudios cualitativos (por ejemplo cultivos o examen general de
+orina) no tienen \tb{fuera\_rango} automático; depende del químico.
+\item \textbf{Datos simulados.} Los tiempos de entrega de microbiología (días) no se modelaron con
+realismo en la carga, y los datos se distribuyen de forma uniforme; los datos reales tendrán picos (por
+ejemplo, lunes por la mañana).
+\item \textbf{Un solo servidor.} No hay alta disponibilidad: si el contenedor falla, el laboratorio se detiene
+hasta restaurar el respaldo.
+\end{itemize}
+
+\subsection{Escenarios en los que la solución dejaría de ser suficiente}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{4cm} X@{}}
+\toprule
+\textbf{Escenario} & \textbf{Cambio necesario} \\
+\midrule
+Volumen $\times$10 o más & Particionar por mes \tb{resultado}, \tb{procesamiento} y \tb{resultado\_historial}; índices BRIN en fechas; archivar historial de más de 5 años. \\
+Más de 50 usuarios escribiendo a la vez & Pool de conexiones (PgBouncer), más CPU, y separar los reportes en una réplica de lectura. \\
+Varias sucursales & Columna de sucursal en las tablas de operación, seguridad por renglón (RLS) y, si las sucursales no comparten red, replicación lógica. \\
+Operación 24/7 sin interrupciones & Réplica en espera con conmutación automática y respaldos continuos (archivo de WAL). \\
+Integración con equipos (interfaces LIS) & Tabla de mensajes de entrada y procesamiento asíncrono para no bloquear la captura. \\
+\bottomrule
+\end{tabularx}
+\caption{Escenarios de insuficiencia y modificaciones.}
+\end{table}

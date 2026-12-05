@@ -1,0 +1,67 @@
+\section{Operaciones principales}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l l X l@{}}
+\toprule
+\textbf{Operación} & \textbf{Quién} & \textbf{Tablas} & \textbf{Prueba} \\
+\midrule
+Registrar paciente y antecedentes & Recepción & paciente, antecedente\_paciente & CP-01 \\
+Registrar solicitud con estudios & Recepción & solicitud, solicitud\_estudio & CP-02, CP-22 \\
+Tomar y asignar muestras & Recepción & muestra, solicitud\_estudio\_muestra & CP-02, CP-15 \\
+Procesar un estudio & Técnico & procesamiento & CP-02, CP-16 \\
+Capturar y validar resultado & Técnico / químico & resultado (+ historial) & CP-02 \\
+Corregir un resultado validado & Químico & resultado (+ historial) & CP-11, CP-21 \\
+Repetir un estudio & Técnico & procesamiento, resultado & CP-12 \\
+Cambiar estado de un equipo & Técnico & equipo (+ historial) & CP-16 \\
+Dar de baja (lógica) & Administrador & paciente, medico, estudio, personal & CP-13 \\
+Consultar historial y reportes (Q1--Q8) & Todos según rol & vistas & CP-03 a CP-10 \\
+\bottomrule
+\end{tabularx}
+\caption{Operaciones del sistema.}
+\end{table}
+
+\subsection{Vistas}
+
+Las consultas frecuentes se encapsularon en vistas (\tb{sql/05\_views.sql}) para que la aplicación y los
+reportes no repitan los JOIN de seis tablas:
+
+\begin{itemize}
+\item \tb{v\_estudio\_solicitado}: solicitud + paciente + médico + estudio (base de Q1, Q2 y Q8).
+\item \tb{v\_resultado\_detalle}: resultado + procesamiento + estudio + equipo, con intento y versión (Q3, Q7).
+\item \tb{v\_estudios\_pendientes}: estudios sin procesar, horas de espera y si tienen muestra (Q4).
+\item \tb{v\_pendientes\_con\_muestra}: requerimiento adicional, estudios pendientes con muestra ya tomada.
+\item \tb{v\_muestras\_pendientes}: tubos tomados o en análisis con los estudios que cubren (Q5).
+\item \tb{v\_equipo\_estado}: estado vigente de cada equipo y desde cuándo.
+\item \tb{v\_resultados\_medico}: solo resultados validados, sin datos de contacto (rol médico).
+\end{itemize}
+
+\subsection{Ejemplos}
+
+Registro de una solicitud (recepción):
+\begin{lstlisting}
+INSERT INTO solicitud (id_paciente, id_medico, id_personal_registro)
+VALUES (:id_paciente, 3, 11) RETURNING id_solicitud;
+
+INSERT INTO solicitud_estudio (id_solicitud, id_estudio, precio)
+SELECT :id_solicitud, id_estudio, precio FROM estudio WHERE clave IN ('HEM01','QC01','QC02');
+\end{lstlisting}
+
+Corrección de un resultado validado (queda auditada):
+\begin{lstlisting}
+SET lab.motivo = 'Error de transcripción detectado por el químico responsable';
+UPDATE resultado SET valor_numerico = 108.3 WHERE id_resultado = 163856;
+-- estado -> 'corregido', version -> 3, nueva fila en resultado_historial
+\end{lstlisting}
+
+Repetición de un estudio:
+\begin{lstlisting}
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal, intento, motivo_repeticion)
+VALUES (157842, 4, 3, 2, 'Resultado inconsistente con el historial del paciente');
+\end{lstlisting}
+
+Q4 con el requerimiento adicional (pendientes cuya muestra ya fue tomada):
+\begin{lstlisting}
+SELECT id_solicitud, clave, estudio, codigo_barras, tipo_muestra, horas_desde_toma
+FROM v_pendientes_con_muestra ORDER BY horas_desde_toma DESC;
+\end{lstlisting}

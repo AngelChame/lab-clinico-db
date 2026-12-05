@@ -1,0 +1,133 @@
+\section{Dimensionamiento}
+\label{sec:dimensionamiento}
+
+\subsection{Volumen de operación}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l r r l@{}}
+\toprule
+\textbf{Tabla} & \textbf{Filas/día} & \textbf{Filas/año} & \textbf{Origen} \\
+\midrule
+solicitud & 150 & 54,750 & 150 pacientes diarios \\
+solicitud\_estudio & 441 & 161,000 & $\approx$2.9 estudios por solicitud \\
+muestra & 306 & 112,000 & $\approx$2 tubos por solicitud (uno por tipo de muestra) \\
+solicitud\_estudio\_muestra & 457 & 167,000 & Tubo usado por cada estudio \\
+procesamiento & 449 & 164,000 & Un intento por estudio + 2 \% de repeticiones \\
+resultado & 449 & 164,000 & Un resultado por intento \\
+resultado\_historial & 898 & 328,000 & Captura + validación (más correcciones) \\
+paciente / antecedente & 40 / 13 & 14,600 / 4,800 & Pacientes nuevos \\
+\midrule
+\textbf{Total} & $\approx$3,200 & $\approx$1.17 millones & \\
+\bottomrule
+\end{tabular}
+\caption{Crecimiento anual en el escenario base (medido en el año simulado, CP-22).}
+\end{table}
+
+Los catálogos (100 estudios, 50 médicos, 15 equipos, 12 empleados, 110 valores de referencia) no crecen de
+forma significativa: ocupan menos de 1 MB.
+
+\subsection{Tamaño real medido}
+
+Después de cargar un año de operación se midió cada tabla con \tb{pg\_total\_relation\_size} (datos +
+índices + TOAST). El total de las tablas fue \textbf{201 MB} (125 MB de datos y 75 MB de índices); la base
+completa, con el catálogo del sistema, \textbf{209 MB}.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l r r r r r@{}}
+\toprule
+\textbf{Tabla} & \textbf{Filas} & \textbf{Datos} & \textbf{Índices} & \textbf{Total} & \textbf{Bytes/fila} \\
+\midrule
+resultado\_historial & 327,617 & 50 MB & 17 MB & 66 MB & 213 \\
+resultado & 163,857 & 27 MB & 7.1 MB & 34 MB & 216 \\
+procesamiento & 163,939 & 15 MB & 15 MB & 29 MB & 187 \\
+solicitud\_estudio & 161,048 & 9.3 MB & 9.5 MB & 19 MB & 122 \\
+muestra & 111,729 & 9.9 MB & 7.8 MB & 18 MB & 166 \\
+solicitud\_estudio\_muestra & 166,745 & 7.0 MB & 11 MB & 18 MB & 114 \\
+solicitud & 54,790 & 4.0 MB & 5.7 MB & 9.7 MB & 186 \\
+paciente & 19,600 & 2.6 MB & 2.5 MB & 5.2 MB & 276 \\
+antecedente\_paciente & 6,518 & 0.5 MB & 0.3 MB & 0.9 MB & 142 \\
+Catálogos (9 tablas) & 605 & & & 0.6 MB & \\
+\midrule
+\textbf{Total} & \textbf{1,176,448} & \textbf{125 MB} & \textbf{75 MB} & \textbf{201 MB} & \\
+\bottomrule
+\end{tabular}
+\caption{Espacio por tabla después de un año (\tb{tests/evidencias/22\_dimensionamiento\_medido.txt}).}
+\end{table}
+
+La auditoría (\tb{resultado\_historial}) es la tabla más grande: un tercio del espacio. Es el precio de
+cumplir el requerimiento de conservar todas las versiones, y el primer candidato a archivarse.
+
+\subsection{Proyección a mediano plazo}
+
+Se proyecta con el crecimiento medido (200 MB por año en el escenario base) y un escenario $\times$10 para
+el requerimiento de "volumen considerablemente mayor" (1,500 pacientes al día). La columna con respaldos
+suma el WAL (bitácora de transacciones), un respaldo completo y margen de trabajo (factor 2.5).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l r r r r@{}}
+\toprule
+\textbf{Escenario} & \textbf{Años} & \textbf{Filas} & \textbf{Base de datos} & \textbf{Con WAL y respaldos} \\
+\midrule
+Base (150 pacientes/día) & 1 & 1.2 M & 0.2 GB & 0.5 GB \\
+ & 3 & 3.5 M & 0.6 GB & 1.5 GB \\
+ & 5 & 5.9 M & 1.0 GB & 2.5 GB \\
+\midrule
+$\times$10 (1,500 pacientes/día) & 1 & 11.7 M & 2.0 GB & 5.0 GB \\
+ & 3 & 35 M & 6.0 GB & 15 GB \\
+ & 5 & 59 M & 10 GB & 24 GB \\
+\bottomrule
+\end{tabular}
+\caption{Proyección de crecimiento.}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.82\linewidth, height=5.6cm, xlabel={Años de operación}, ylabel={GB},
+  xtick={1,2,3,4,5}, ymin=0, legend style={at={(0.5,-0.28)}, anchor=north, legend columns=3}, grid=major, grid style={black!10},
+  legend style={font=\small, draw=none}]
+\addplot[azul, thick, mark=*] coordinates {(1,0.2) (2,0.4) (3,0.6) (4,0.8) (5,1.0)};
+\addlegendentry{Base}
+\addplot[naranja, thick, mark=square*] coordinates {(1,2.0) (2,4.0) (3,6.0) (4,8.0) (5,10.0)};
+\addlegendentry{$\times$10}
+\addplot[red!70!black, dashed, domain=1:5] {10};
+\addlegendentry{Límite de SQL Server Express (10 GB)}
+\end{axis}
+\end{tikzpicture}
+\caption{Crecimiento de la base de datos (sin respaldos).}
+\end{figure}
+
+\subsection{Recursos necesarios}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X X@{}}
+\toprule
+\textbf{Recurso} & \textbf{Escenario base (5 años)} & \textbf{Escenario $\times$10 (5 años)} \\
+\midrule
+CPU & 2 vCPU. La prueba de carga sostuvo 1,100 tps con un solo cliente; el laboratorio genera unas 3,200 filas al día. & 4 a 8 vCPU. CP-23 se estabilizó cerca de 8,300 tps a partir de 50 clientes. \\
+RAM & 4 GB (\tb{shared\_buffers} de 1 GB): toda la base cabe en memoria. & 16 GB: los índices y los últimos meses de resultados en memoria. \\
+Disco & SSD de 50 GB. & SSD de 200 GB, con la tabla de historial particionada. \\
+Respaldos & \tb{pg\_dump} diario comprimido + archivo de WAL para recuperación a un punto en el tiempo; 30 días de retención. & Igual, más \tb{pg\_basebackup} semanal y una réplica en espera. \\
+Conexiones & 20 a 30 (recepción, 10 técnicos, químicos, médicos). & Pool de conexiones (PgBouncer) frente a 100+ clientes. \\
+\bottomrule
+\end{tabularx}
+\caption{Recursos estimados.}
+\end{table}
+
+\subsection{Usuarios y escalabilidad}
+
+\begin{itemize}
+\item \textbf{Usuarios:} cuatro roles con privilegio mínimo (sección de restricciones). Un usuario por
+persona en producción, para que la auditoría registre quién hizo cada cambio.
+\item \textbf{Hasta el escenario base} no hace falta particionar: un servidor modesto basta y las consultas
+responden en milisegundos.
+\item \textbf{Escenario $\times$10:} particionar \tb{resultado}, \tb{resultado\_historial} y
+\tb{procesamiento} por mes (CP-20 mostró que la poda de particiones reduce una consulta mensual de 100 ms a
+21 ms sin índices, y que eliminar un mes viejo es instantáneo con \tb{DETACH PARTITION}); índices BRIN en
+las fechas de las tablas que crecen en orden (32 kB contra 107 MB de un B-tree, con el mismo tiempo para un
+mes); réplica de lectura para reportes; archivado del historial de más de 5 años.
+\end{itemize}

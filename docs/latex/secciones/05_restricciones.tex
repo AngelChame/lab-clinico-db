@@ -1,0 +1,115 @@
+\section{Restricciones de integridad}
+
+La integridad se garantiza en la base, no en la aplicación: cualquier programa que se conecte (o una
+persona con \tb{psql}) queda sujeto a las mismas reglas. Hay cuatro niveles.
+
+\subsection{Integridad de entidad y referencial}
+
+\begin{itemize}
+\item \textbf{PK} en las 18 tablas (identidades \tb{GENERATED ALWAYS}; las puentes usan PK compuesta).
+\item \textbf{23 llaves foráneas}, todas con \tb{ON DELETE RESTRICT}. Ejemplo verificado en CP-13: borrar
+un paciente con solicitudes falla con \tb{fk\_solicitud\_paciente}.
+\item \textbf{NOT NULL} en todo dato obligatorio (CURP, nombre, fecha de nacimiento, sexo, médico de la
+solicitud, técnico del procesamiento, etc.).
+\end{itemize}
+
+\subsection{Unicidad}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{6.2cm} X@{}}
+\toprule
+\textbf{Restricción} & \textbf{Columnas} & \textbf{Regla} \\
+\midrule
+uq\_paciente\_curp & paciente(curp) & Un paciente por CURP \\
+uq\_medico\_cedula & medico(cedula\_profesional) & Un médico por cédula \\
+uq\_equipo\_serie & equipo(numero\_serie) & Un equipo por número de serie \\
+uq\_muestra\_codigo & muestra(codigo\_barras) & Etiquetas irrepetibles \\
+uq\_estudio\_clave & estudio(clave) & Claves de catálogo únicas \\
+uq\_se\_solicitud\_estudio & solicitud\_estudio(id\_solicitud, id\_estudio) & Un estudio una sola vez por solicitud \\
+uq\_proc\_intento & procesamiento(id\_solicitud\_estudio, intento) & No hay dos intentos con el mismo número \\
+uq\_resultado\_proc & resultado(id\_procesamiento) & Un resultado por procesamiento (1:1) \\
+\bottomrule
+\end{tabularx}
+\caption{Restricciones UNIQUE.}
+\end{table}
+
+\subsection{Dominio (CHECK y EXCLUDE)}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Restricción} & \textbf{Regla} \\
+\midrule
+ck\_paciente\_curp\_formato & \tb{\textasciicircum[A-Z]\{4\}[0-9]\{6\}[HM][A-Z]\{5\}[A-Z0-9][0-9]\$} \\
+ck\_paciente\_sexo, ck\_valor\_ref\_sexo & F, M (y A = ambos en referencias) \\
+ck\_paciente\_fecha\_nac & \tb{fecha\_nacimiento >= 1900-01-01} (la fecha futura la rechaza un trigger) \\
+ck\_paciente\_telefono / email & 10 dígitos / forma \tb{usuario@dominio.tld} \\
+ck\_medico\_cedula & 7 u 8 dígitos \\
+ck\_*\_estado (6 tablas) & Cada estado solo acepta su lista fija de valores \\
+ck\_estudio\_precio, ck\_se\_precio & Precio $\geq$ 0 \\
+ck\_estudio\_tiempo & Tiempo de entrega entre 1 y 720 horas \\
+ck\_valor\_ref\_edades & $0 \leq$ edad\_min $\leq$ edad\_max $\leq 120$ \\
+ck\_valor\_ref\_rango & valor\_min $<$ valor\_max \\
+\textbf{ex\_valor\_ref\_sin\_traslape} & \tb{EXCLUDE USING gist}: para un mismo estudio y sexo, los rangos de edad no se traslapan \\
+ck\_etm\_cantidad & Entre 1 y 5 muestras del mismo tipo por estudio \\
+ck\_personal\_quimico\_cedula & Un químico (quien valida) debe tener cédula \\
+ck\_muestra\_rechazo & Una muestra rechazada exige motivo \\
+ck\_proc\_intento & Intento entre 1 y 5 \\
+ck\_proc\_motivo\_repeticion & Si intento $>$ 1, el motivo es obligatorio \\
+ck\_proc\_fechas, ck\_eeh\_fechas & La fecha de fin no es anterior a la de inicio \\
+ck\_resultado\_valor & Un resultado tiene valor numérico o de texto \\
+ck\_resultado\_validacion & Validado o corregido exige quién valida y cuándo \\
+\bottomrule
+\end{tabularx}
+\caption{Restricciones de dominio principales (hay 37 CHECK en total, más 10 UNIQUE y 1 EXCLUDE).}
+\end{table}
+
+\subsection{Reglas de negocio con triggers}
+
+Lo que un CHECK no puede expresar (porque depende de otras tablas o de la fecha actual) se implementó con
+triggers en \tb{sql/04\_triggers.sql}:
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm} >{\raggedright\arraybackslash}p{3.2cm} X@{}}
+\toprule
+\textbf{Trigger} & \textbf{Tabla / momento} & \textbf{Qué hace} \\
+\midrule
+T1 trg\_paciente\_valida\_fecha & paciente, BEFORE & Rechaza fechas de nacimiento futuras. \\
+T2 trg\_equipo\_historial & equipo, AFTER & Cierra el periodo de estado anterior y abre uno nuevo con el motivo. \\
+T3 trg\_sem\_actualiza\_estado & solicitud\_estudio\_muestra, AFTER & Estudio a \tb{muestra\_tomada}; solicitud a \tb{en\_proceso}. \\
+T4 trg\_procesamiento\_valida & procesamiento, BEFORE & Exige muestra tomada, estudio no cancelado, equipo operativo y autorizado, e intento anterior existente. \\
+\phantom{T4} trg\_procesamiento\_estado & procesamiento, AFTER & Estudio a \tb{en\_proceso}; muestras a \tb{en\_analisis}. \\
+T5 trg\_resultado\_antes & resultado, BEFORE & Calcula \tb{fuera\_rango} con el rango del sexo y la edad del paciente; sube la versión; exige motivo para cambiar un resultado validado y lo marca \tb{corregido}. \\
+T6 trg\_resultado\_auditoria & resultado, AFTER & Inserta la versión en \tb{resultado\_historial}. \\
+T7 trg\_resultado\_flujo & resultado, AFTER & Al validar: procesamiento terminado, estudio validado, muestra analizada y solicitud completada. \\
+T8 trg\_resultado\_no\_borrar, trg\_historial\_inmutable & resultado / historial, BEFORE & Prohíben borrar resultados y modificar o borrar el historial. \\
+\bottomrule
+\end{tabularx}
+\caption{Triggers.}
+\end{table}
+
+Las funciones que escriben en tablas de auditoría o de estados se declararon \tb{SECURITY DEFINER}: el
+técnico no tiene permiso de \tb{INSERT} sobre \tb{resultado\_historial}, así que no puede fabricar
+entradas de auditoría (verificado en CP-18), pero el trigger sí puede escribirlas. Todas las funciones fijan
+su \tb{search\_path}; la prueba CP-21 mostró que sin eso fallaban cuando la sesión no tenía el esquema
+\tb{lab} en su ruta.
+
+\subsection{Seguridad: roles con privilegio mínimo}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l >{\raggedright\arraybackslash}p{2.4cm} X@{}}
+\toprule
+\textbf{Rol} & \textbf{Usuario} & \textbf{Privilegios} \\
+\midrule
+lab\_admin & u\_admin & Todo en el esquema \tb{lab}. Único con \tb{DELETE}. \\
+lab\_recepcion & u\_recepcion & Lee catálogos y solicitudes; inserta y actualiza pacientes, antecedentes, solicitudes, estudios solicitados y muestras. No ve resultados. \\
+lab\_tecnico & u\_tecnico & Lee todo salvo los datos de contacto del paciente (solo \tb{id\_paciente}, \tb{sexo}, \tb{fecha\_nacimiento}); inserta y actualiza procesamientos y resultados; cambia el estado de muestras y equipos. \\
+lab\_medico\_lectura & u\_medico & Solo la vista \tb{v\_resultados\_medico} (resultados validados), el catálogo de estudios y los valores de referencia. \\
+\bottomrule
+\end{tabularx}
+\caption{Roles y privilegios (\tb{sql/06\_roles.sql}).}
+\end{table}

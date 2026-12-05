@@ -1,0 +1,64 @@
+\section{Índices}
+
+Además de los índices que PostgreSQL crea para cada PK y UNIQUE (que ya cubren varias llaves foráneas:
+\tb{uq\_se\_solicitud\_estudio} empieza por \tb{id\_solicitud}, \tb{uq\_proc\_intento} por
+\tb{id\_solicitud\_estudio} y \tb{uq\_resultado\_proc} es \tb{id\_procesamiento}), se crearon 15 índices
+secundarios. Cada uno responde a una consulta concreta; no se indexaron columnas "por si acaso" porque cada
+índice encarece las inserciones, que son la operación más frecuente.
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{4.6cm} X@{}}
+\toprule
+\textbf{Índice} & \textbf{Columnas} & \textbf{Consulta a la que sirve y justificación} \\
+\midrule
+ix\_solicitud\_paciente\_fecha & solicitud(id\_paciente, fecha DESC) & Q1 y Q7: historial de un paciente, ya ordenado del más reciente al más antiguo. \\
+ix\_solicitud\_medico\_fecha & solicitud(id\_medico, fecha DESC) & Q2: estudios de un médico en un periodo; las dos columnas filtran en el índice. \\
+ix\_solicitud\_fecha & solicitud(fecha\_solicitud) & Q8: reportes por día, semana o mes. \\
+ix\_se\_estudio & solicitud\_estudio(id\_estudio) & FK y estadísticas por tipo de estudio. \\
+\textbf{ix\_se\_pendientes} (parcial) & solicitud\_estudio(id\_solicitud) WHERE estado pendiente o muestra\_tomada & Q4: solo indexa los $\approx$300 estudios abiertos de 161 mil; mide 16 kB contra 5 MB de un índice completo. \\
+ix\_muestra\_solicitud & muestra(id\_solicitud) & FK; muestras de una solicitud. \\
+\textbf{ix\_muestra\_pendiente} (parcial) & muestra(fecha\_toma) WHERE tomada o en\_analisis & Q5: cola de tubos pendientes ordenada por antigüedad. \\
+ix\_sem\_muestra & solicitud\_estudio\_muestra(id\_muestra) & Búsqueda inversa N:M: estudios que usan un tubo. \\
+ix\_proc\_equipo\_fecha & procesamiento(id\_equipo, fecha\_inicio) & Q6: producción de un equipo en un periodo. \\
+ix\_proc\_personal & procesamiento(id\_personal) & FK; productividad por técnico. \\
+ix\_rh\_resultado & resultado\_historial(id\_resultado, version) & Auditoría de un resultado en orden de versión. \\
+ix\_paciente\_nombre & paciente(lower(ap. paterno), lower(ap. materno), lower(nombre)) & Recepción busca pacientes por nombre sin importar mayúsculas (índice de expresión). \\
+ix\_antecedente\_paciente & antecedente\_paciente(id\_paciente) & FK. \\
+ix\_eeh\_equipo & equipo\_estado\_historial(id\_equipo, fecha DESC) & Estado vigente e historial de un equipo. \\
+ix\_ee\_equipo & estudio\_equipo(id\_equipo) & Búsqueda inversa N:M: estudios que hace un equipo. \\
+\bottomrule
+\end{tabularx}
+\caption{Índices secundarios (\tb{sql/03\_indexes.sql}).}
+\end{table}
+
+\subsection{Efecto medido}
+
+La prueba CP-19 ejecutó cada consulta con \tb{EXPLAIN ANALYZE} (mejor de tres corridas) con los índices y
+después sin ellos, eliminándolos dentro de una transacción que se revierte. Los planes de CP-03 a CP-10
+confirman que cada consulta usa el índice esperado.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l r r r@{}}
+\toprule
+\textbf{Consulta (1 año de datos)} & \textbf{Con índices (ms)} & \textbf{Sin índices (ms)} & \textbf{Veces más lento} \\
+\midrule
+Q1 historial de un paciente & 0.16 & 1.85 & 11.6 \\
+Q2 estudios de un médico (30 días) & 0.35 & 2.43 & 6.9 \\
+Q4 estudios pendientes & 4.78 & 9.05 & 1.9 \\
+Q5 muestras pendientes & 0.06 & 7.31 & 121.8 \\
+Q6 procesamientos de un equipo (30 días) & 0.17 & 8.23 & 48.4 \\
+Q7 resultados de un paciente & 0.25 & 2.08 & 8.3 \\
+Q8 estudios de un día por área & 0.40 & 4.50 & 11.3 \\
+\bottomrule
+\end{tabular}
+\caption{Tiempos de ejecución con y sin índices (CP-19).}
+\end{table}
+
+Con un año de datos las tablas caben en memoria y aun sin índices las consultas tardan menos de 10 ms; la
+diferencia importante es cómo crece ese tiempo. Sin índice el costo es proporcional al tamaño de la tabla
+(cada año más), mientras que con índice depende solo de las filas que devuelve. En la prueba de volumen
+(CP-20, 5 millones de filas) la misma consulta por paciente pasó de 91 ms a 0.01 ms. Q4 mejora poco porque
+su costo principal está en la vista (verifica si cada pendiente tiene muestra), no en encontrar los
+pendientes.

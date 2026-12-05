@@ -1,0 +1,56 @@
+\section{Introducción}
+
+Un laboratorio de análisis clínicos recibe cada día alrededor de 150 pacientes. Cada uno llega con una
+solicitud de su médico que puede incluir varios estudios; para cada estudio se toman una o más muestras,
+un técnico las procesa en un equipo y un químico valida el resultado. La información de ese ciclo
+(pacientes, médicos, catálogo de estudios con sus valores de referencia, solicitudes, muestras,
+procesamientos, resultados, personal y equipos) tiene que conservarse como historial clínico del paciente,
+incluso cuando este deja de acudir al laboratorio.
+
+Este documento presenta la base de datos que se diseñó para ese problema, la justificación del gestor
+elegido, la estimación de su crecimiento y su despliegue. La parte central es la evaluación: se ejecutaron
+23 casos de prueba (registro, consulta, actualización, eliminación, valores límite, datos inválidos,
+volumen de 5 millones de filas y concurrencia de hasta 100 clientes) para mostrar qué soporta la base,
+dónde están sus límites y qué habría que cambiar para escenarios más exigentes. Todos los resultados que se
+reportan salen de ejecuciones reales; la salida completa de cada prueba está en el repositorio, en
+\tb{tests/evidencias/}.
+
+\subsection{Requerimientos}
+
+\paragraph{Información a gestionar.} Pacientes (datos generales y antecedentes), médicos, estudios
+(catálogo con características y valores de referencia), solicitudes (estudios pedidos, fecha, médico y
+estado), muestras, resultados, personal, equipos y procesamiento.
+
+\paragraph{Consultas requeridas.}
+\begin{enumerate}[label=Q\arabic*.]
+  \item Historial de estudios realizados por un paciente.
+  \item Estudios solicitados por un médico.
+  \item Resultados asociados a una solicitud.
+  \item Estudios pendientes de procesamiento.
+  \item Muestras pendientes de análisis.
+  \item Estudios realizados por cada equipo.
+  \item Historial de resultados de un paciente.
+  \item Estudios realizados durante un periodo determinado.
+\end{enumerate}
+
+\paragraph{Condiciones.} Inicio con 5,000 pacientes, 50 médicos, 100 estudios, 10 técnicos y 15 equipos;
+150 pacientes diarios con varios estudios por visita; crecimiento continuo. Un paciente tiene muchas
+solicitudes, una solicitud incluye varios estudios, un estudio puede requerir varias muestras, un equipo
+hace varios tipos de estudio y algunos estudios requieren equipos específicos.
+
+\paragraph{Requerimientos adicionales (después de varios meses).} Repetir estudios con resultados
+inconsistentes; equipos temporalmente fuera de servicio; identificar estudios pendientes cuya muestra ya se
+tomó; conservar el historial de modificaciones y repeticiones de resultados; volumen de muestras
+considerablemente mayor.
+
+\subsection{Repositorio}
+
+\begin{tabular}{@{}ll@{}}
+\tb{sql/01\_schema.sql} \dots{} \tb{07\_seed.sql} & Scripts de creación y carga, en orden de ejecución \\
+\tb{scripts/deploy.sh}, \tb{deploy.ps1} & Despliegue desde cero en un solo paso \\
+\tb{docker-compose.yml} & Contenedor PostgreSQL 16 \\
+\tb{tests/casos/} & 23 casos de prueba (\tb{.sql} y \tb{.sh}) \\
+\tb{tests/evidencias/} & Salida de cada caso (evidencia) \\
+\tb{tests/run\_tests.sh} & Ejecuta todos los casos y guarda la evidencia \\
+\tb{docs/} & Este documento, el diagrama E-R y el guion del video \\
+\end{tabular}

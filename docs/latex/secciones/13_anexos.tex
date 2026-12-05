@@ -1,0 +1,49 @@
+\section{Repositorio y reproducción}
+
+Todo el proyecto está en \url{https://github.com/AngelChame/lab-clinico-db}.
+
+\subsection{Estructura}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}l X@{}}
+\toprule
+\textbf{Ruta} & \textbf{Contenido} \\
+\midrule
+\tb{docker-compose.yml} & Definición del contenedor PostgreSQL 16. \\
+\tb{scripts/deploy.sh}, \tb{deploy.ps1} & Despliegue desde cero (opción \tb{--sin-datos} / \tb{-SinDatos}). \\
+\tb{sql/01\_schema.sql} & Esquema y 18 tablas. \\
+\tb{sql/02\_constraints.sql} & Llaves foráneas, UNIQUE, CHECK y EXCLUDE. \\
+\tb{sql/03\_indexes.sql} & 15 índices secundarios. \\
+\tb{sql/04\_triggers.sql} & 9 funciones y 10 triggers. \\
+\tb{sql/05\_views.sql} & 7 vistas. \\
+\tb{sql/06\_roles.sql} & Roles, usuarios y privilegios. \\
+\tb{sql/07\_seed.sql} & Catálogos y un año de operación. \\
+\tb{tests/run\_tests.sh} & Ejecuta los casos y guarda la evidencia. \\
+\tb{tests/casos/} & 23 casos de prueba (CP-01 a CP-23). \\
+\tb{tests/pgbench/} & Scripts de carga de \tb{pgbench}. \\
+\tb{tests/evidencias/} & Salida real de cada caso y resumen de la corrida. \\
+\tb{tests/hallazgos/} & Evidencia del índice inflado antes de la corrección. \\
+\tb{docs/diagramas/} & Diagrama E-R (fuente en Python, PDF y PNG). \\
+\tb{docs/latex/} & Este documento. \\
+\tb{docs/guion\_video.md} & Guion del video. \\
+\bottomrule
+\end{tabularx}
+\caption{Contenido del repositorio.}
+\end{table}
+
+\subsection{Reproducir los resultados}
+
+Requisitos: Docker (Docker Desktop en Windows) y Git Bash o PowerShell.
+
+\begin{lstlisting}[language=bash]
+./scripts/deploy.sh                 # despliegue completo (~60 s)
+./tests/run_tests.sh                # los 23 casos (~3 min)
+./tests/run_tests.sh 14 17          # solo los casos que empiezan con 14 y 17
+python docs/latex/generar_diccionario.py   # regenera el diccionario de datos
+cd docs/latex && latexmk -pdf main.tex     # compila este documento
+\end{lstlisting}
+
+Los tiempos dependen del equipo; las pruebas de este documento se ejecutaron en Windows 11 con Docker
+Desktop y 12 núcleos disponibles para el contenedor. Las contraseñas de los usuarios de ejemplo están en
+\tb{sql/06\_roles.sql} y son solo para el entorno local.

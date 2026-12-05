@@ -1,0 +1,84 @@
+\section{Despliegue}
+
+\subsection{Entorno}
+
+\begin{itemize}
+\item \textbf{Gestor:} PostgreSQL 16.16 (imagen oficial \tb{postgres:16}).
+\item \textbf{Entorno:} contenedor Docker definido en \tb{docker-compose.yml}, con un volumen con nombre para
+los datos, el puerto 5433 del equipo anfitrión, zona horaria \tb{America/Mexico\_City} y parámetros
+ajustados (\tb{shared\_buffers} = 512 MB, \tb{work\_mem} = 16 MB, \tb{max\_connections} = 120, registro de
+consultas de más de 1 s).
+\item \textbf{Equipo de prueba:} Windows 11 con Docker Desktop; el contenedor vio 12 núcleos.
+\end{itemize}
+
+\subsection{Procedimiento desde cero}
+
+Un solo comando borra cualquier instalación previa (contenedor y volumen), levanta PostgreSQL, espera a que
+acepte conexiones y ejecuta los scripts en orden, deteniéndose ante el primer error:
+
+\begin{lstlisting}[language=bash]
+git clone https://github.com/AngelChame/lab-clinico-db.git
+cd lab-clinico-db
+./scripts/deploy.sh          # Linux, macOS o Git Bash
+.\scripts\deploy.ps1         # Windows PowerShell
+\end{lstlisting}
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l l r@{}}
+\toprule
+\textbf{Script} & \textbf{Contenido} & \textbf{Tiempo} \\
+\midrule
+01\_schema.sql & Esquema \tb{lab}, extensión \tb{btree\_gist}, 18 tablas & $<$ 1 s \\
+02\_constraints.sql & 23 FK, 10 UNIQUE, 37 CHECK, 1 EXCLUDE & $<$ 1 s \\
+03\_indexes.sql & 15 índices secundarios & $<$ 1 s \\
+04\_triggers.sql & 9 funciones y 10 triggers & $<$ 1 s \\
+05\_views.sql & 7 vistas & $<$ 1 s \\
+06\_roles.sql & 4 roles de grupo y 4 usuarios & $<$ 1 s \\
+07\_seed.sql & Catálogos y un año de operación (1.2 millones de filas) & 42 s \\
+\midrule
+\textbf{Total} (incluye arranque del contenedor) & & $\approx$ 60 s \\
+\bottomrule
+\end{tabular}
+\caption{Scripts de despliegue (tiempos de \tb{tests/evidencias/00\_despliegue.txt}).}
+\end{table}
+
+\subsection{Datos cargados}
+
+El script \tb{07\_seed.sql} usa \tb{generate\_series} para simular un año de operación hasta la fecha del
+despliegue, de modo que siempre hay trabajo pendiente "de hoy":
+
+\begin{itemize}
+\item Catálogos: 100 estudios reales en 7 áreas con 110 valores de referencia (algunos por sexo y edad),
+10 tipos de muestra, 15 equipos con sus 188 asignaciones estudio-equipo, 50 médicos y 12 empleados.
+\item 5,000 pacientes iniciales más 40 nuevos por día (19,600 en total), con CURP de formato válido.
+\item 130 a 170 solicitudes diarias durante 365 días (54,790), con 1 a 5 estudios cada una (161,048).
+\item Muestras, procesamientos (2 \% con repetición), resultados (el 21 \% de los numéricos queda fuera de su rango de referencia) y su
+historial de versiones.
+\item El equipo 5 está fuera de servicio desde hace dos días y el 13 en mantenimiento; no tienen
+procesamientos asignados en esos periodos.
+\end{itemize}
+
+La carga masiva desactiva solo los triggers de usuario (las llaves foráneas siguen activas), calcula
+estados, \tb{fuera\_rango} e historial en bloque y al final reactiva los triggers. Cargar el mismo volumen
+fila por fila a través de los triggers tardaría varios minutos, lo cual no es práctico para un despliegue en
+vivo.
+
+\subsection{Conexión}
+
+\begin{lstlisting}[language=bash]
+psql -h localhost -p 5433 -U u_tecnico -d lab_clinico     # contraseña de ejemplo: u_tecnico_2026
+docker exec -it lab_clinico_db psql -U postgres -d lab_clinico
+\end{lstlisting}
+
+\subsection{Evidencia de funcionamiento}
+
+\begin{lstlisting}[style=salida]
+== 4. Verificación ==
+ tablas
+--------
+     18
+ tamano_bd
+-----------
+ 209 MB
+\end{lstlisting}

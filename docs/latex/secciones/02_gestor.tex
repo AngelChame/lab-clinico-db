@@ -1,0 +1,97 @@
+\section{Elección del gestor de base de datos}
+
+El caso no impone un gestor, así que la elección forma parte del diseño. Se compararon tres gestores
+relacionales que se pueden usar sin costo en un entorno académico y que podrían operar el laboratorio:
+PostgreSQL 16, MySQL 8.4 LTS (Community) y SQL Server 2022 Express. Se descartaron las bases NoSQL porque el
+problema es fuertemente relacional (relaciones N:M, integridad referencial obligatoria y consultas que
+cruzan seis o más tablas) y porque los resultados clínicos exigen transacciones ACID.
+
+\subsection{Criterios y ponderación}
+
+Los pesos se fijaron a partir de lo que el caso exige: la integridad de los datos clínicos y el costo de
+operación pesan más; luego la concurrencia (recepción, técnicos y médicos trabajan al mismo tiempo) y el
+crecimiento del volumen.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright}p{3.6cm}c X@{}}
+\toprule
+\textbf{Criterio} & \textbf{Peso} & \textbf{Qué se evalúa y por qué importa en este caso} \\
+\midrule
+Integridad declarativa & 20 \% & CHECK, FK, UNIQUE, restricciones de exclusión, triggers, tipos. Los rangos de referencia no deben traslaparse y un resultado validado no debe cambiar sin motivo. \\
+Costo y licencia & 20 \% & Costo y límites de la edición gratuita. La base crece sin parar. \\
+Concurrencia & 15 \% & MVCC, niveles de aislamiento, bloqueo por fila. Lectores y escritores simultáneos. \\
+Crecimiento del volumen & 15 \% & Particionado declarativo, índices parciales y BRIN, réplicas de lectura. \\
+Herramientas de prueba & 10 \% & \tb{EXPLAIN ANALYZE}, generadores de datos y pruebas de carga incluidas. \\
+Despliegue & 10 \% & Imagen oficial de Docker y servicios gratuitos en la nube. \\
+Seguridad y auditoría & 10 \% & Roles, privilegios por columna, funciones con privilegios del dueño, seguridad por renglón. \\
+\bottomrule
+\end{tabularx}
+\caption{Criterios de comparación.}
+\end{table}
+
+\subsection{Matriz ponderada}
+
+Cada gestor se calificó de 1 a 5 en cada criterio. El puntaje final es la suma ponderada llevada a 100.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}lc ccc@{}}
+\toprule
+\textbf{Criterio} & \textbf{Peso} & \textbf{PostgreSQL 16} & \textbf{MySQL 8.4} & \textbf{SQL Server Express} \\
+\midrule
+Integridad declarativa  & 20 & 5 & 3 & 4 \\
+Costo y licencia        & 20 & 5 & 5 & 2 \\
+Concurrencia            & 15 & 5 & 4 & 4 \\
+Crecimiento del volumen & 15 & 4 & 3 & 2 \\
+Herramientas de prueba  & 10 & 5 & 3 & 4 \\
+Despliegue              & 10 & 5 & 5 & 4 \\
+Seguridad y auditoría   & 10 & 5 & 3 & 5 \\
+\midrule
+\textbf{Puntaje (de 100)} & & \textbf{97} & \textbf{75} & \textbf{68} \\
+\bottomrule
+\end{tabular}
+\caption{Comparación ponderada de gestores.}
+\end{table}
+
+\subsection{Justificación de las calificaciones}
+
+\begin{itemize}
+\item \textbf{Integridad.} PostgreSQL permite expresar en la base reglas que en otros gestores quedan en la
+aplicación. En este diseño se usan una restricción \tb{EXCLUDE} con rangos (\tb{int4range}) para que los
+valores de referencia de un estudio no se traslapen por edad, una columna generada (\tb{es\_repeticion})
+y \tb{CHECK} con expresiones regulares para la CURP. MySQL soporta \tb{CHECK} desde la versión 8.0.16, pero no
+tiene restricciones de exclusión ni índices parciales, y un trigger no puede modificar la tabla que lo
+disparó. SQL Server tiene \tb{CHECK} y triggers completos, pero tampoco tiene restricciones de exclusión.
+\item \textbf{Costo.} PostgreSQL (licencia PostgreSQL, tipo BSD) y MySQL Community (GPL) no tienen límites de
+tamaño. SQL Server 2022 Express es gratuito pero limita cada base a 10 GB, la memoria del buffer a
+1,410 MB y el cómputo a 4 núcleos. Con el dimensionamiento de la sección~\ref{sec:dimensionamiento}, el
+escenario $\times$10 llega a los 10 GB de la base hacia el quinto año (antes si se agregan índices o
+nuevos tipos de datos), y pasar a la edición Standard implica pagar licencias por núcleo.
+\item \textbf{Concurrencia.} Los tres usan control de concurrencia multiversión o lo ofrecen. En PostgreSQL
+los lectores nunca bloquean a los escritores por omisión; en SQL Server hay que activar
+\tb{READ\_COMMITTED\_SNAPSHOT} para lograr lo mismo.
+\item \textbf{Volumen.} PostgreSQL tiene particionado declarativo con poda automática, índices parciales (se
+usan para las colas de pendientes) e índices BRIN para tablas que crecen en orden cronológico (se midieron
+en la prueba CP-20). Se calificó con 4 porque escalar a varios servidores de escritura requiere extensiones
+externas. En MySQL una tabla particionada no admite llaves foráneas, lo que obligaría a quitar
+integridad referencial justo en las tablas más grandes (\tb{resultado} y \tb{procesamiento}).
+\item \textbf{Herramientas.} \tb{generate\_series} permitió cargar un año de operación en menos de un minuto,
+\tb{EXPLAIN ANALYZE} da tiempos reales por nodo del plan y \tb{pgbench} viene incluido en la imagen
+oficial; con eso se hicieron las pruebas de volumen y concurrencia sin instalar nada más.
+\item \textbf{Despliegue.} Los tres tienen imagen oficial en Docker. PostgreSQL además se ofrece gratis en
+servicios administrados (Neon, Supabase), lo que da una ruta directa a la nube.
+\end{itemize}
+
+\begin{nota}
+\textbf{Decisión:} PostgreSQL 16, desplegado en un contenedor Docker con \tb{docker compose}. La versión 16
+tiene soporte de la comunidad hasta noviembre de 2028. La misma base se puede mover sin cambios a un servicio
+administrado de PostgreSQL cuando el laboratorio necesite alta disponibilidad.
+\end{nota}
+
+La elección no está libre de costos: PostgreSQL exige mantenimiento de \tb{VACUUM} (en las pruebas se
+observó cómo un índice parcial sobre el estado se infla tras actualizaciones masivas, sección~\ref{sec:limites})
+y su escalamiento horizontal de escrituras no es nativo. Para el volumen del caso, incluso en el
+escenario $\times$10, un solo servidor es suficiente.

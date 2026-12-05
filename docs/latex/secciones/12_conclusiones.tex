@@ -1,0 +1,72 @@
+\section{Respuestas y conclusiones}
+
+\subsection{Preguntas de análisis}
+
+\paragraph{1. ¿La base de datos permite realizar correctamente los flujos principales?}
+Sí. CP-01 y CP-02 recorren el ciclo completo (registro, solicitud, toma de muestra, procesamiento, captura y
+validación) y los triggers avanzan los estados de forma automática hasta dejar la solicitud como completada.
+Las ocho consultas requeridas (CP-03 a CP-10) devuelven los datos esperados en menos de 6 ms con un año de
+operación. Los requerimientos adicionales también funcionan: repeticiones (CP-12), equipos fuera de servicio
+(CP-16), pendientes con muestra tomada (CP-06) e historial de cambios (CP-09, CP-11).
+
+\paragraph{2. ¿Las restricciones garantizan la integridad de los datos?}
+En su mayor parte sí: 23 llaves foráneas sin borrado en cascada, 37 CHECK, 10 UNIQUE, una restricción de
+exclusión y 10 triggers rechazaron los 34 datos inválidos y de borde de CP-13, CP-14 y CP-17, cada uno con
+el nombre de la regla que violó. Los resultados validados no se pueden modificar sin motivo ni borrar, y
+cada versión queda auditada. Lo que la base no puede garantizar es la veracidad de un dato bien formado
+(por ejemplo, un valor capturado con un dígito equivocado pero dentro del rango posible); para eso existe
+el flujo de validación por un químico y la corrección auditada.
+
+\paragraph{3. ¿Qué ocurre cuando aumenta el volumen de información?}
+El espacio crece de forma lineal, unos 200 MB por año en el escenario base y 2 GB en el $\times$10
+(sección~\ref{sec:dimensionamiento}). Las consultas con índice no se ven afectadas (la consulta por paciente
+tardó 0.01 ms con 5 millones de filas), pero las que recorren tablas completas crecen en proporción. Con
+5 millones de filas, particionar y usar BRIN mantuvo las consultas por periodo en $\approx$21 ms y permitió
+eliminar un mes completo sin generar basura.
+
+\paragraph{4. ¿Qué consultas u operaciones podrían convertirse en un problema?}
+Los reportes por periodo largo sin partición (Q8 sobre varios años), la vista de pendientes (Q4) cuyo costo
+no depende de un índice, las actualizaciones masivas que inflan los índices parciales si no se ejecuta
+\tb{VACUUM}, y las correcciones simultáneas de un mismo resultado, que se serializan por bloqueos y pueden
+terminar en interbloqueo (CP-21).
+
+\paragraph{5. ¿Existen operaciones que no pueden realizarse adecuadamente?}
+Sí, tres. Borrar información de pacientes con historial no es posible por diseño (solo baja lógica), lo
+cual es correcto para un expediente clínico pero complica atender una solicitud de cancelación de datos
+personales. Los resultados de texto no se marcan fuera de rango automáticamente. Y el reintento de
+transacciones abortadas por bloqueo debe hacerlo la aplicación.
+
+\paragraph{6. ¿En qué escenarios la solución actual dejaría de ser suficiente?}
+Con un volumen diez veces mayor durante varios años sin particionar, con más de 50 clientes escribiendo de
+forma simultánea (saturación de CPU medida en CP-23), con varias sucursales y con exigencias de
+disponibilidad continua, porque hay un solo servidor.
+
+\paragraph{7. ¿Qué modificaciones serían necesarias para soportar dichos escenarios?}
+Particionado mensual de las tablas de resultados con índices BRIN y archivado del historial antiguo; un pool
+de conexiones y una réplica de lectura para reportes; una réplica en espera con archivo de WAL para alta
+disponibilidad; columna de sucursal con seguridad por renglón; y una columna precalculada o vista
+materializada para la cola de pendientes (tabla de la sección~\ref{sec:limites}).
+
+\subsection{Conclusiones}
+
+\begin{itemize}
+\item \textbf{Funcionalidad soportada.} El diseño de 18 tablas cubre el ciclo completo del laboratorio,
+las ocho consultas requeridas y los cuatro requerimientos adicionales. La integridad está en la base y no
+depende de la aplicación: datos inválidos, procesos sin muestra, equipos fuera de servicio y cambios sin
+motivo se rechazan siempre.
+\item \textbf{Problemas detectados.} Las pruebas encontraron cuatro fallas reales que una revisión del
+código no había mostrado: la dependencia de los triggers del \tb{search\_path}, la auditoría que registraba
+al dueño de la función en lugar del usuario, el índice parcial inflado tras la carga y la evidencia de
+dimensionamiento contaminada por las pruebas de carga. Todas se corrigieron y quedaron documentadas.
+\item \textbf{Escenarios insuficientes.} Volumen $\times$10 a varios años, más de 50 escritores
+simultáneos, varias sucursales y operación sin interrupciones.
+\item \textbf{Cambios propuestos.} Particionado y BRIN, archivado, pool de conexiones, réplicas y
+seguridad por renglón.
+\item \textbf{Pruebas adicionales necesarias.} Restauración de respaldos con medición del tiempo de
+recuperación, pruebas con datos reales de un laboratorio (distribución con picos), prueba de carga
+prolongada (horas) para observar \tb{autovacuum}, y prueba de conmutación con una réplica.
+\item \textbf{Sobre el gestor.} PostgreSQL resultó adecuado: las restricciones de exclusión, los índices
+parciales, \tb{generate\_series}, \tb{EXPLAIN ANALYZE} y \tb{pgbench} hicieron posible implementar y probar
+todo sin herramientas adicionales. Su costo principal es el mantenimiento de \tb{VACUUM}, que se observó en
+las pruebas.
+\end{itemize}

@@ -1,0 +1,289 @@
+\section{Pruebas}
+\label{sec:pruebas}
+
+\subsection{Metodología}
+
+Cada caso de prueba es un script en \tb{tests/casos/} que se ejecuta contra la base recién desplegada con
+\tb{tests/run\_tests.sh}. El script corre en \tb{psql} con eco de cada sentencia (\tb{-a}), de modo que la
+evidencia (\tb{tests/evidencias/<caso>.txt}) muestra la entrada y la salida real juntas. Las pruebas que
+modifican datos trabajan dentro de \tb{BEGIN \ldots{} ROLLBACK} para no alterar a las siguientes; las que
+prueban permisos cambian de usuario con \tb{SET ROLE}. Las pruebas de concurrencia abren varias sesiones
+reales en paralelo y las de carga usan \tb{pgbench}.
+
+Un caso pasa cuando lo obtenido coincide con lo esperado, incluidos los errores: en las pruebas de datos
+rechazados el resultado esperado es que la base \emph{falle} con la restricción indicada. La corrida
+completa (23 casos) tardó unos 3 minutos; los 47 errores que aparecen en las evidencias son exactamente los
+esperados.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}l l c c@{}}
+\toprule
+\textbf{Grupo} & \textbf{Casos} & \textbf{Errores esperados} & \textbf{Resultado} \\
+\midrule
+Flujos principales y consultas Q1--Q8 & CP-01 a CP-10 & 0 & Pasan \\
+Requerimientos adicionales & CP-11, CP-12, CP-15, CP-16 & 6 & Pasan \\
+Integridad, límites y rechazos & CP-13, CP-14, CP-17 & 34 & Pasan \\
+Seguridad & CP-18 & 7 & Pasa \\
+Rendimiento y volumen & CP-19, CP-20, CP-22 & 0 & Pasan \\
+Concurrencia & CP-21, CP-23 & 0\textsuperscript{*} & Pasan \\
+\bottomrule
+\end{tabular}
+\caption{Resumen de la corrida (\tb{tests/evidencias/resumen\_corrida.txt}). \textsuperscript{*}Los errores de bloqueo e interbloqueo de CP-21 son el resultado esperado y aparecen en su evidencia.}
+\end{table}
+
+\newcommand{\caso}[7]{%
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\bfseries}p{2.3cm} X@{}}
+\toprule
+\multicolumn{2}{@{}l}{\textcolor{azul}{\textbf{#1. #2}}} \\
+\midrule
+Escenario & #3 \\
+Entrada & #4 \\
+Operaciones & #5 \\
+Esperado & #6 \\
+Obtenido & #7 \\
+\bottomrule
+\end{tabularx}
+\end{table}}
+
+\subsection{Flujos principales}
+
+\caso{CP-01}{Registro de paciente}
+{Recepción da de alta a un paciente nuevo con un antecedente.}
+{Paciente con CURP válida, sexo F, teléfono y correo; antecedente "alergia a penicilina".}
+{\tb{INSERT} en \tb{paciente} y \tb{antecedente\_paciente} como \tb{u\_recepcion}.}
+{Se crean ambos registros, con fecha de alta y \tb{activo = true} por omisión.}
+{Registro creado con su id de identidad; el antecedente queda ligado. 0 errores.}
+
+\caso{CP-02}{Flujo completo de una solicitud}
+{Un paciente llega con orden de biometría hemática y glucosa; se toma la muestra, se procesa y se valida.}
+{Solicitud con 2 estudios, 2 tubos, procesamiento en equipos autorizados, glucosa = 126 mg/dL.}
+{Insertar solicitud, estudios, muestras y su relación; procesar; capturar resultado; validar.}
+{Los estados avanzan solos (pendiente $\rightarrow$ muestra\_tomada $\rightarrow$ en\_proceso $\rightarrow$ validado), la solicitud queda completada, la glucosa se marca fuera de rango y cada cambio queda en el historial.}
+{Los triggers avanzaron todos los estados; la solicitud pasó a \tb{completada}; \tb{fuera\_rango = t} para 126 (rango 70--99); 2 versiones en \tb{resultado\_historial} por resultado.}
+
+\subsection{Consultas requeridas}
+
+\caso{CP-03}{Q1: historial de estudios de un paciente}
+{El médico consulta todo lo que se le ha hecho al paciente con más visitas.}
+{Paciente 5557.}
+{Consulta sobre \tb{v\_estudio\_solicitado} filtrada por paciente, ordenada por fecha.}
+{Todas sus visitas y estudios, del más reciente al más antiguo, usando un índice.}
+{14 visitas y 46 estudios (18-dic-2025 a 30-nov-2026) en 0.33 ms con \tb{ix\_solicitud\_paciente\_fecha}.}
+
+\caso{CP-04}{Q2: estudios solicitados por un médico}
+{Reporte mensual de un médico.}
+{Médico 1, últimos 30 días.}
+{Agregación por estudio sobre \tb{solicitud} y \tb{solicitud\_estudio}.}
+{Conteo por estudio del periodo, filtrado por el índice compuesto médico--fecha.}
+{229 solicitudes y 667 estudios de Beatriz Sánchez Moreno en 5.6 ms.}
+
+\caso{CP-05}{Q3: resultados de una solicitud}
+{Entrega de resultados de una solicitud que tuvo una repetición.}
+{Solicitud con QC02 repetido.}
+{Consulta sobre \tb{v\_resultado\_detalle}.}
+{Cada estudio con valor, unidad, rango aplicable al sexo y edad del paciente, y la marca de fuera de rango; se ven ambos intentos.}
+{Intento 1 \tb{anulado} e intento 2 \tb{validado} con su motivo; 0.11 ms.}
+
+\caso{CP-06}{Q4: estudios pendientes (y pendientes con muestra tomada)}
+{Recepción revisa qué falta y el laboratorio prioriza lo que ya tiene muestra.}
+{Estado al momento del despliegue.}
+{Consultas sobre \tb{v\_estudios\_pendientes} y \tb{v\_pendientes\_con\_muestra}.}
+{Listas separadas por estado y los estudios que ya excedieron su tiempo de entrega.}
+{167 con muestra tomada y 146 pendientes; vencidos: hematología 37, química 9. El índice parcial mide 16 kB contra 4,984 kB de uno completo.}
+
+\caso{CP-07}{Q5: muestras pendientes de procesar}
+{El técnico ve la cola de tubos.}
+{Estado al momento del despliegue.}
+{Consulta sobre \tb{v\_muestras\_pendientes}, ordenada por antigüedad.}
+{Tubos tomados o en análisis con sus estudios pendientes, usando el índice parcial.}
+{$\approx$267 tubos en 0.88 ms con \tb{ix\_muestra\_pendiente}.}
+
+\caso{CP-08}{Q6: estudios procesados por equipo}
+{Jefe de laboratorio revisa la carga de cada equipo y su estado.}
+{Últimos 30 días.}
+{Agregación de \tb{procesamiento} por equipo, unida a \tb{v\_equipo\_estado}.}
+{Los 15 equipos, con el estado vigente; el equipo 5 sin procesamientos desde que salió de servicio.}
+{15 equipos; el 5 aparece \tb{fuera\_servicio} y el 13 en \tb{mantenimiento}; 0.48 ms.}
+
+\caso{CP-09}{Q7: historial de resultados de un paciente}
+{El médico compara la evolución de la glucosa.}
+{Un paciente con varias glucosas.}
+{Consulta con \tb{LAG} sobre los resultados validados y consulta de versiones en el historial.}
+{Valores en orden con la diferencia respecto al anterior; versiones de auditoría de cada resultado.}
+{Se muestran la evolución con su diferencia y las versiones con usuario y fecha.}
+
+\caso{CP-10}{Q8: estudios por periodo}
+{Reporte de producción por día, semana y mes.}
+{Noviembre de 2026.}
+{Agregaciones por \tb{date\_trunc} y por área.}
+{Totales por área y por semana.}
+{Química 4,627 estudios, hematología 3,359, etc.; $\approx$1,050 solicitudes por semana.}
+
+\subsection{Requerimientos adicionales}
+
+\caso{CP-11}{Corrección de un resultado validado}
+{Un químico detecta un error de captura en un resultado ya entregado.}
+{Resultado validado; nuevo valor; primero sin motivo y luego con \tb{SET lab.motivo}.}
+{\tb{UPDATE} de \tb{resultado}.}
+{Sin motivo se rechaza; con motivo se acepta, el estado pasa a \tb{corregido}, la versión sube y el historial conserva el valor anterior.}
+{"Modificar un resultado validado requiere un motivo"; con motivo: estado \tb{corregido}, versión 3, valor anterior intacto en el historial.}
+
+\caso{CP-12}{Repetición de un estudio}
+{El control de calidad falla y el estudio se repite.}
+{Intento 2 sin motivo; intento 3 sin intento 2; intento 2 con motivo.}
+{\tb{INSERT} en \tb{procesamiento}.}
+{Los dos primeros se rechazan; el tercero se acepta y \tb{es\_repeticion} se calcula sola.}
+{Rechazos por \tb{ck\_proc\_motivo\_repeticion} y "No existe el intento 2 para repetir"; después éxito con \tb{es\_repeticion = t}.}
+
+\caso{CP-15}{Estudio sin muestra}
+{Se intenta procesar un estudio cuyo tubo no se ha tomado.}
+{Estudio pendiente sin muestra asociada.}
+{\tb{INSERT} en \tb{procesamiento}; luego se registra la muestra y se reintenta.}
+{Rechazo y, después de tomar la muestra, éxito.}
+{"El estudio solicitado 160654 no tiene muestra tomada"; tras registrar la muestra, el procesamiento se acepta.}
+
+\caso{CP-16}{Equipo fuera de servicio}
+{Un técnico intenta usar un equipo descompuesto o no autorizado.}
+{Equipo 5 (fuera de servicio), equipo 1 (no autorizado para el estudio 6), equipo 4 (válido).}
+{\tb{INSERT} en \tb{procesamiento}; reparación del equipo 5.}
+{Dos rechazos, un éxito; al reparar, el periodo fuera de servicio se cierra en el historial.}
+{"El equipo 5 no está operativo (estado: fuera\_servicio)", "El equipo 1 no está autorizado para el estudio 6", equipo 4 aceptado; el historial registró la fecha de fin del periodo.}
+
+\subsection{Integridad, valores límite y datos rechazados}
+
+\caso{CP-13}{Baja lógica y borrado}
+{Se intenta borrar información clínica.}
+{Paciente con historial, resultado, historial de resultado, paciente sin historial.}
+{\tb{DELETE} y \tb{UPDATE} directos con distintos usuarios.}
+{Ningún dato clínico se puede borrar; la baja es lógica.}
+{5 rechazos: \tb{fk\_solicitud\_paciente}, triggers que bloquean \tb{DELETE} en \tb{resultado} y \tb{UPDATE}/\tb{DELETE} en \tb{resultado\_historial}, permiso denegado a recepción. La baja lógica (\tb{activo = false}) y el borrado de un paciente sin historial sí funcionan.}
+
+\caso{CP-14}{Valores límite}
+{Valores justo en el borde de cada regla.}
+{Glucosa 70, 69.999, 99, 99.001; fecha de nacimiento mañana; edades y rangos invertidos; rangos traslapados; precio y tiempo en cero; intento 0; valor de $10^8$.}
+{\tb{INSERT}/\tb{UPDATE} en las tablas afectadas.}
+{Los bordes del rango de referencia son inclusivos; todo lo demás se rechaza con su restricción.}
+{70 y 99 $\rightarrow$ \tb{fuera\_rango = f}; 69.999 y 99.001 $\rightarrow$ \tb{t}. 11 rechazos esperados, entre ellos \tb{ex\_valor\_ref\_sin\_traslape} y \tb{numeric field overflow}.}
+
+\caso{CP-17}{Datos rechazados}
+{Captura de datos inválidos en todas las tablas.}
+{18 registros inválidos: FK inexistentes, CURP duplicada o mal formada, sexo, estado, cédula, teléfono, correo, rechazo de muestra sin motivo, resultado sin valor, validación sin químico, etc.}
+{\tb{INSERT} individuales.}
+{18 rechazos, cada uno con el nombre de la restricción, y ningún dato insertado.}
+{18 rechazos con restricción nombrada; 0 pacientes insertados al final.}
+
+\caso{CP-18}{Permisos por rol}
+{Cada usuario intenta algo fuera de su rol.}
+{Recepción captura resultados; técnico lee datos personales; médico modifica la vista; etc.}
+{\tb{SET ROLE} y operaciones prohibidas y permitidas.}
+{Las prohibidas fallan; las permitidas funcionan.}
+{7 \tb{permission denied} (incluido el acceso del técnico a columnas personales) y "cannot update view" para el médico; las operaciones permitidas funcionaron.}
+
+\subsection{Rendimiento, volumen y concurrencia}
+
+\caso{CP-19}{Consultas con y sin índices}
+{Comparar el efecto de los índices en Q1--Q8.}
+{Un año de datos.}
+{\tb{EXPLAIN ANALYZE} (mejor de 3) con índices y sin ellos (eliminados en una transacción revertida).}
+{Todas más rápidas con índice.}
+{Entre 1.9 y 121.8 veces más rápidas (tabla de la sección de índices).}
+
+\caso{CP-20}{Crecimiento a 5 millones de filas}
+{Simular el escenario $\times$10 durante varios años.}
+{5 millones de resultados sintéticos en tabla simple y particionada por mes.}
+{Consultas por mes, día y paciente con B-tree, BRIN y poda; borrado de un mes.}
+{Medir qué estructura escala mejor.}
+{Carga en 9 s; tabla 433 MB, particionada 327 MB. Consulta de un mes: 99.6 ms sin índice, 21.5 con poda, 23.3 con B-tree (107 MB), 21.4 con BRIN (32 kB). Por paciente: 91.4 ms sin índice y 0.01 ms con B-tree. Borrar un mes: \tb{DELETE} 63 ms contra $\approx$0.2 s de \tb{DETACH}+\tb{DROP} sin generar basura.}
+
+\caso{CP-21}{Concurrencia y bloqueos}
+{Dos químicos corrigen el mismo resultado; dos técnicos procesan el mismo estudio; dos sesiones se bloquean mutuamente.}
+{Sesiones paralelas con \tb{SELECT \ldots{} FOR UPDATE}, \tb{lock\_timeout} y orden cruzado de actualización.}
+{Tres escenarios en paralelo, con una sesión observadora sobre \tb{pg\_stat\_activity}.}
+{Sin actualizaciones perdidas, duplicados rechazados e interbloqueo detectado.}
+{(A) La sesión 2 esperó 3 s a que la 1 confirmara; el valor pasó 26.3 $\rightarrow$ 27.3 $\rightarrow$ 29.3 con versiones 3 y 4; la sesión 3 recibió \tb{lock timeout}. (B) El segundo técnico recibió \tb{duplicate key} en \tb{uq\_proc\_intento}. (C) \tb{deadlock detected}; una sesión abortada y el contador de interbloqueos en 1.}
+
+\caso{CP-22}{Dimensionamiento medido}
+{Medir el espacio real para proyectar.}
+{Base con un año de operación.}
+{\tb{pg\_total\_relation\_size}, \tb{pg\_indexes\_size} y bytes por fila.}
+{Datos para la sección de dimensionamiento.}
+{1,176,448 filas, 201 MB en tablas (125 MB datos, 75 MB índices); 209 MB la base.}
+
+\caso{CP-23}{Carga concurrente con pgbench}
+{Recepción registra solicitudes mientras médicos consultan.}
+{Mezcla 30/70 de \tb{recepcion.sql} (solicitud completa con 3 estudios en una transacción) y \tb{consulta.sql} (resultados de un paciente); 1, 10, 50 y 100 clientes, 20 s cada uno.}
+{\tb{pgbench} dentro del contenedor; verificación de consistencia al final.}
+{Sin transacciones fallidas ni datos inconsistentes; ver dónde se satura.}
+{1 cliente: 1,121 tps (0.89 ms); 10: 6,939 tps (1.44 ms); 50: 8,310 tps (6.02 ms); 100: 8,174 tps (12.23 ms). 0 transacciones fallidas. Con 50 clientes, recepción promedió 9.8 ms y consulta 4.3 ms. 0 solicitudes sin estudios y 0 duplicados en 147,010 solicitudes de prueba (441,030 estudios), que se eliminaron al final.}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.75\linewidth, height=5.2cm, xlabel={Clientes simultáneos}, ylabel={Transacciones por segundo},
+  axis y line*=left, ymin=0, xtick={1,10,50,100}, grid=major, grid style={black!10}]
+\addplot[azul, thick, mark=*] coordinates {(1,1121) (10,6939) (50,8310) (100,8174)};\label{pl:tps}
+\end{axis}
+\begin{axis}[width=0.75\linewidth, height=5.2cm, axis y line*=right, axis x line=none, ymin=0,
+  ylabel={Latencia (ms)}, legend style={at={(0.5,-0.3)}, anchor=north, legend columns=2, font=\small, draw=none}]
+\addlegendimage{/pgfplots/refstyle=pl:tps}\addlegendentry{TPS}
+\addplot[naranja, thick, mark=square*] coordinates {(1,0.89) (10,1.44) (50,6.02) (100,12.23)};
+\addlegendentry{Latencia}
+\end{axis}
+\end{tikzpicture}
+\caption{Rendimiento contra número de clientes (CP-23).}
+\end{figure}
+
+A partir de 50 clientes el rendimiento deja de crecer y la latencia sube en proporción: el servidor está
+limitado por CPU. Aun así, 12 ms por transacción con 100 clientes está muy por encima de lo que un
+laboratorio de 150 pacientes diarios necesita.
+
+\subsection{Evidencia representativa}
+
+Extracto de \tb{tests/evidencias/16\_equipo\_fuera\_servicio.txt}:
+
+\begin{lstlisting}[style=salida]
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal) VALUES (:se, 5, 4);
+psql:/tests/casos/16_equipo_fuera_servicio.sql:24: ERROR:  El equipo 5 no está operativo (estado: fuera_servicio)
+HINT:  Use otro equipo autorizado para el estudio.
+CONTEXT:  PL/pgSQL function fn_procesamiento_valida() line 23 at RAISE
+-- (b)
+INSERT INTO procesamiento (id_solicitud_estudio, id_equipo, id_personal) VALUES (:se, 1, 4);
+psql:/tests/casos/16_equipo_fuera_servicio.sql:26: ERROR:  El equipo 1 no está autorizado para el estudio 6
+\end{lstlisting}
+
+Extracto de \tb{tests/evidencias/14\_valores\_limite.txt} (glucosa, rango 70--99 mg/dL):
+
+\begin{lstlisting}[style=salida]
+SELECT 'glucosa = 70' AS caso, valor_numerico, fuera_rango FROM resultado WHERE id_resultado = :rg;
+     caso     | valor_numerico | fuera_rango 
+--------------+----------------+-------------
+ glucosa = 70 |        70.0000 | f
+(1 row)
+
+UPDATE resultado SET valor_numerico = 69.999 WHERE id_resultado = :rg;
+UPDATE 1
+SELECT 'glucosa = 69.999' AS caso, valor_numerico, fuera_rango FROM resultado WHERE id_resultado = :rg;
+       caso       | valor_numerico | fuera_rango 
+------------------+----------------+-------------
+ glucosa = 69.999 |        69.9990 | t
+(1 row)
+
+UPDATE resultado SET valor_numerico = 99     WHERE id_resultado = :rg;
+UPDATE 1
+SELECT 'glucosa = 99' AS caso, valor_numerico, fuera_rango FROM resultado WHERE id_resultado = :rg;
+     caso     | valor_numerico | fuera_rango 
+--------------+----------------+-------------
+ glucosa = 99 |        99.0000 | f
+(1 row)
+
+UPDATE resultado SET valor_numerico = 99.001 WHERE id_resultado = :rg;
+UPDATE 1
+SELECT 'glucosa = 99.001' AS caso, valor_numerico, fuera_rango FROM resultado WHERE id_resultado = :rg;
+       caso       | valor_numerico | fuera_rango 
+------------------+----------------+-------------
+ glucosa = 99.001 |        99.0010 | t
+(1 row)
+\end{lstlisting}
